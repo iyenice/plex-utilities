@@ -24,7 +24,7 @@ import (
 	"unicode/utf16"
 )
 
-const appVersion = "1.0.0-rc1"
+const appVersion = "1.0.0"
 
 const (
 	regSubKey = `Software\Plex, Inc.\Plex Media Server`

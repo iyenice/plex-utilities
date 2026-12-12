@@ -1,6 +1,6 @@
 # Plex Backup: handoff pack
 
-Last updated 10 Dec 2026. Current build: **v1.0.0-rc1** (release candidate). This note has what is needed to pick the project up in a new chat.
+Last updated 10 Dec 2026. Current build: **v1.0.0** (released 12 Dec 2026; earlier version history dropped at Ilker's request). This note has what is needed to pick the project up in a new chat.
 
 ---
 
@@ -26,9 +26,9 @@ For migration it checks that each media drive (found by serial number) has the s
 | Window (design A, black and orange) | Done. Clicked through in a headless browser on Linux. |
 | Folder picker, settings, weekly schedule | Done. |
 | Self-test | Done. Not yet run on Windows. |
-| **Real Windows run** | **Not done.** No part of the exe has completed a run on Windows. This is the only gate between rc1 and 1.0.0. |
+| **Real Windows run** | **Not confirmed.** Released as 1.0.0 at Ilker's call before a confirmed run on Windows. First thing to check if anything misbehaves. |
 
-**Open issue (unconfirmed):** when Ilker started v0.11 on ilker-p15, something asked for a "Claude sign-in". He did not send a screenshot. Likely cause: the window starts Edge with a fresh profile, and a browser extension opened its own welcome/sign-in tab. rc1 starts Edge with `--disable-extensions --disable-sync --disable-default-apps`. **Confirm on the PC before calling it fixed.**
+**Open issue (unconfirmed):** when Ilker started an early build on ilker-p15, something asked for a "Claude sign-in". He did not send a screenshot. Likely cause: the window starts Edge with a fresh profile, and a browser extension opened its own welcome/sign-in tab. 1.0.0 starts Edge with `--disable-extensions --disable-sync --disable-default-apps`. **Confirm on the PC before calling it fixed.**
 
 The app also blocks direct `.exe` downloads in chat, so builds are sent as a zip.
 
@@ -41,7 +41,7 @@ The app also blocks direct `.exe` downloads in chat, so builds are sent as a zip
 - UI: **alternative A (dashboard)** from the design canvas "Plex Backup - UI alternatives"; theme **black and orange**.
 - Weekly automatic backup; failure notice is a **desktop alert only** (no email or Telegram).
 - Wanted: release number, release notes, full feature list (all in README).
-- The backup folder must be easy to change (folder picker added in 0.12.0).
+- The backup folder must be easy to change (folder picker).
 
 ---
 
@@ -73,7 +73,7 @@ Design points worth knowing:
 
 ---
 
-## 5. Testing done for rc1
+## 5. Testing done for 1.0.0
 
 - 54 automated tests, all passing; 78% statement coverage (the rest is Windows API code, the console menu and `main`).
 - End-to-end cycles with simulated tools: backup, change, backup, wipe, restore, database rollback, corrupt database, interrupted copy, moved drive letters, schedule with fallback, self-test, backup driven through the window's API.
@@ -89,7 +89,7 @@ Not possible in the cloud sandbox: running the exe. Wine crashes on start there,
 ## 6. Next steps (in order)
 
 1. **Run the self-test on Windows** (Settings > Run self-test, or `PlexBackup.exe selftest`) and read `PlexBackup-selftest.txt`. ilker-p15 has been linked to chats before; a sandbox folder plus screen control worked for SRT Cleaner QA.
-2. Confirm the window opens cleanly (no sign-in prompt) with rc1.
+2. Confirm the window opens cleanly (no sign-in prompt) with 1.0.0.
 3. Work through the nine-step checklist "Before 1.0.0 final" in the README. Restore and the drive-letter fix only on a machine or drive where it does not matter.
 4. Fix whatever fails, rebuild, re-run `go test ./...`.
 5. Rename the build to 1.0.0 when the checklist passes.
@@ -100,7 +100,6 @@ Ideas not started: Browse via a native Windows folder dialog, a silent (no conso
 
 ## 7. Where things are
 
-- Latest build and source were delivered in chat as `PlexBackup-1.0.0-rc1.zip` (exe, README, SHA256) and `PlexBackup-source.zip`. **Keep the source zip**; the cloud workspace is temporary.
-- SHA-256 of the rc1 exe: `9beaa1ded8199c22a03b5778a66426e8e6bd60a9d62140de83a6a63dc0c32f5d`
-- Design canvas: "Plex Backup - UI alternatives" (three light mockups; the built window is A in black and orange).
-- Full feature list, backup layout, known limits and release notes 0.1.0 to 1.0.0-rc1: `README.md` inside the zip.
+- **GitHub:** public repo https://github.com/iyenice/plex-utilities, branch `plex-utilities` (default), folder `plex-backup/`, tag `plex-backup-v1.0.0`. Missing Seasons is in `missing-seasons/`. New Plex tools go in the same repo, one folder each.
+- Build the exe from source (section 4); built exes are not committed.
+- Full feature list, backup layout, known limits and release notes: `plex-backup/README.md`.

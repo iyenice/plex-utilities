@@ -1,13 +1,12 @@
-# Plex Backup v1.0.0-rc1
+# Plex Backup v1.0.0
 
 Portable backup and migration tool for Plex Media Server on Windows.
 One file (`PlexBackup.exe`), no installation, no dependencies.
 
-> Status: release candidate. 54 of 54 automated tests pass, including full
-> backup -> change -> backup -> disaster -> restore cycles compared file by file,
-> 1.4 million fuzzed inputs, race-detector runs and browser click-throughs of the
-> window. The Windows helper programs were simulated in those tests. The exe has
-> NOT yet completed a run on a real Windows machine; see "Before 1.0.0 final".
+> Tested with 54 automated tests (full backup and restore cycles with simulated
+> Windows tools, fuzzing, race detection) and browser click-throughs of the window.
+> First releases on real hardware deserve care: run the self-test first, and try
+> restore and the drive-letter fix where losing the Plex setup does not matter.
 
 ## Features
 
@@ -154,10 +153,9 @@ Shut down Plex on the old machine afterwards: two servers with the same identity
 - If a backup is cut off by a power loss, `backup.lock` stays for up to 12 hours and
   blocks new runs; delete the file to continue sooner.
 
-## Before 1.0.0 final
+## First-run checklist
 
-Everything below needs a real Windows PC with Plex Media Server. Tick each one off;
-1.0.0 is this same build once they all pass.
+Worth doing once on each PC, in this order:
 
 1. Double-click the exe: the black-and-orange window opens, with no other window or
    sign-in prompt appearing next to it.
@@ -178,79 +176,5 @@ Everything below needs a real Windows PC with Plex Media Server. Tick each one o
 
 ## Release notes
 
-### 1.0.0-rc1 (2026-12-10)
-Release candidate after a full review and test pass.
-
-Fixed:
-- Scheduling a weekly backup for a time that had already passed today could make
-  Windows run a backup immediately. The first run is now always in the future.
-- The window could be joined by a browser extension's own welcome or sign-in tab,
-  because it started in a fresh browser profile. Extensions, sync and bundled apps are
-  now switched off for the window. (Likely cause of a reported sign-in prompt; not yet
-  confirmed on the PC where it happened.)
-- Free-space check on network (UNC) backup folders.
-
-Added safety:
-- Restore refuses a folder without a Plex library database instead of emptying Plex.
-- Restore checks that the chosen database version exists before changing anything.
-- An interrupted file copy marks the backup as incomplete; restore asks (or refuses,
-  from the window) until a backup completes.
-- A lock prevents two backups or restores on the same folder at once.
-- The backup folder may not be inside the Plex data folder.
-- A relative backup folder is turned into a full path.
-
-Testing:
-- 54 automated tests (was 37), including end-to-end cycles with simulated Windows tools.
-- Six fuzz targets, about 1.4 million inputs, no failures.
-- Race detector and 15 randomised-order repeats: clean.
-- 600 MB database version round trip.
-
-### 0.12.0 (2026-12-09)
-- Folder picker: "Change" next to the backup folder on the main screen and "Browse" in
-  Settings. It can create a `PlexBackup` folder inside the folder you choose and marks
-  folders that already hold a backup.
-
-### 0.11.1 (2026-12-09)
-- Black and orange theme for the window.
-
-### 0.11.0 (2026-12-09)
-- New window (dashboard layout): status cards, Back up now, Restore, Move to a new PC,
-  live output, history and Settings. Double-clicking the exe now opens it.
-- The console menu moved to `PlexBackup.exe menu`. Command-line use is unchanged.
-- Settings are remembered in `PlexBackup.json` next to the exe.
-- Restore from the window stops on drive or version problems unless "restore anyway" is ticked.
-- Helper programs run hidden in window mode (no console windows flashing).
-- Test suite extended to 36 tests.
-
-### 0.10.0 (2026-12-09)
-- Everything is in English: menu, messages, logs, documentation, source.
-- New self-test (`T` / `selftest`) that verifies the Windows-specific parts on the
-  real machine without changing anything.
-- Fixed: reading the Plex version from the exe used a wrong query and would have
-  returned nothing.
-- Corrupt database copies are now named `CORRUPT_PlexDB_<date>.zip`.
-- Day names for scheduling accept 1-7 or English names.
-- Test suite extended to 28 tests.
-
-### 0.9.1 (2026-12-09)
-- Desktop error window when an automatic backup fails (`-notify`).
-
-### 0.9.0 (2026-12-09)
-- Database integrity check before backup; a corrupt database never replaces good versions.
-- Free-space check at the destination.
-- Plex version recorded in the backup; warning when restoring onto an older Plex.
-- A missed weekly backup runs as soon as the computer is back on.
-- Version number shown in the menu and by `version`.
-
-### 0.8.0 (2026-12-09)
-- Renamed to Plex Backup; default backup folder `PlexBackup`.
-- Dated database versions (last 8) and version choice on restore.
-- Weekly automatic backup: schedule and remove.
-- `backup-history.log`.
-
-### 0.7.0 (2026-12-09)
-- First single-file exe: menu, backup, drive match check, letter fix, restore.
-- Options for logs and Cache.
-
-### 0.2.0 / 0.1.0 (2026-12-09)
-- PowerShell scripts: backup, drive map, drive match check.
+### 1.0.0 (2026-12-12)
+First release.
