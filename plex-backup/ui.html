@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plex Backup</title>
+<style>
+:root{color-scheme:dark;--bg:#0E0E0F;--card:#18181B;--raise:#222226;--line:#34343A;--line2:#26262B;--ink:#F4F4F5;--mute:#B4B4BD;--accent:#F59E0B;--accent2:#FBBF24;--onaccent:#1A1203;--good:#4ADE80;--bad:#F87171;--badbg:#B42318}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",Inter,system-ui,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 28px;background:#000;border-bottom:2px solid var(--accent)}
+h1{margin:0;font-size:20px}
+h1 span{color:var(--accent)}
+header .meta{display:flex;gap:18px;align-items:center;color:var(--mute);font-size:13px}
+main{padding:22px 28px;display:flex;flex-direction:column;gap:18px;max-width:1100px;margin:0 auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.card .k{font-size:12px;font-weight:600;color:var(--accent);text-transform:uppercase;letter-spacing:.04em}
+.card .v{font-size:18px;font-weight:600;margin:6px 0 4px}
+.card .s{font-size:13px;color:var(--mute)}
+.good{color:var(--good)!important;font-weight:600}.bad{color:var(--bad)!important;font-weight:600}
+.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.actions .folder{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+button{font:600 15px inherit;font-family:inherit;min-height:44px;padding:0 20px;border-radius:8px;border:1px solid #55555E;background:var(--raise);color:var(--ink);cursor:pointer}
+button:hover{background:#2E2E34}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--onaccent);padding:0 28px}
+button.primary:hover{background:var(--accent2)}
+button.danger{background:var(--badbg);border-color:var(--badbg);color:#fff}
+button.danger:hover{background:#C8301F}
+button.link{border:0;background:none;color:var(--accent);padding:0 4px;font-size:13px;font-weight:600;min-height:44px}
+button.link:hover{background:none;color:var(--accent2)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #FCD34D;outline-offset:2px}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
+td{padding:10px 8px;border-bottom:1px solid var(--line2);vertical-align:top;overflow-wrap:anywhere}
+tr:last-child td{border-bottom:0}
+.tablebox{overflow-x:auto;padding:4px 10px 6px}
+#job{display:none}
+#job.show{display:block}
+#jobTitle{font-size:16px;font-weight:600;margin-bottom:10px}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-bottom:10px}
+.bar i{display:block;height:100%;width:35%;background:var(--accent);border-radius:4px;animation:slide 1.4s ease-in-out infinite}
+.bar.done i{width:100%;animation:none;background:var(--good)}
+.bar.fail i{width:100%;animation:none;background:var(--bad)}
+@keyframes slide{0%{margin-left:-35%}100%{margin-left:100%}}
+@media (prefers-reduced-motion:reduce){.bar i{animation:none;width:100%;opacity:.5}}
+pre:empty{display:none}
+pre{margin:0;max-height:260px;overflow:auto;background:#000;color:#E7E7EA;border:1px solid var(--line2);padding:12px 14px;border-radius:8px;font:12.5px/1.5 Consolas,"Cascadia Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+dialog{border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:12px;padding:24px;width:min(560px,92vw);color:var(--ink);background:var(--card)}
+dialog::backdrop{background:rgba(0,0,0,.7)}
+dialog h2{margin:0 0 6px;font-size:19px}
+dialog p{margin:6px 0 14px;color:var(--mute)}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.field label{font-weight:600;font-size:13px}
+input[type=text],input[type=number],input[type=time],select{height:44px;padding:0 12px;border:1px solid #55555E;border-radius:7px;font:14px inherit;font-family:inherit;color:var(--ink);background:#0E0E0F;width:100%}
+.check{display:flex;align-items:center;gap:10px;min-height:44px}
+.check input{width:18px;height:18px;accent-color:var(--accent)}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.row>*{flex:1 1 160px}
+.buttons{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px}
+.step{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line2)}
+.step:last-of-type{border-bottom:0}
+.step b{display:block}.step span{color:var(--mute);font-size:13px}
+.warn{background:#2A1A05;border:1px solid #B45309;border-radius:8px;padding:10px 12px;color:#FCD9A0;margin-bottom:14px}
+.pick{display:flex;gap:10px}
+.pick input{flex:1;min-width:0}
+#bPath{font-weight:600;overflow-wrap:anywhere;margin-bottom:10px}
+#bList{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#0E0E0F;margin-bottom:12px}
+#bList button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line2);border-radius:0;background:none;font-weight:500;font-size:14px;padding:0 14px}
+#bList button:hover{background:var(--raise)}
+#bList .empty{padding:14px;color:var(--mute)}
+hr{border:0;border-top:1px solid var(--line);margin:16px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Plex <span>Backup</span></h1>
+  <div class="meta"><span id="plexInfo"></span><span id="ver"></span><button class="link" id="btnSettings" type="button">Settings</button></div>
+</header>
+<main>
+  <section class="cards" aria-label="Status">
+    <div class="card"><div class="k">Last backup</div><div class="v" id="lastV">-</div><div class="s" id="lastS"></div></div>
+    <div class="card"><div class="k">Next backup</div><div class="v" id="nextV">-</div><div class="s" id="nextS"></div></div>
+    <div class="card"><div class="k">Database versions</div><div class="v" id="dbV">-</div><div class="s" id="dbS"></div></div>
+  </section>
+
+  <section class="actions">
+    <button class="primary act" id="btnBackup" type="button">Back up now</button>
+    <button class="act" id="btnRestore" type="button">Restore</button>
+    <button class="act" id="btnMove" type="button">Move to a new PC</button>
+    <span class="folder"><span id="folder"></span> <button class="link act" id="btnFolder" type="button">Change</button></span>
+  </section>
+
+  <section class="card" id="job" aria-live="polite">
+    <div id="jobTitle"></div>
+    <div class="bar" id="jobBar"><i></i></div>
+    <pre id="jobLog" tabindex="0" aria-label="Task output"></pre>
+    <div class="buttons"><button type="button" id="jobClose">Close</button></div>
+  </section>
+
+  <section class="card tablebox">
+    <table>
+      <thead><tr><th style="width:170px">History</th><th style="width:130px">Result</th><th>Details</th></tr></thead>
+      <tbody id="hist"><tr><td colspan="3" style="color:var(--mute)">Loading...</td></tr></tbody>
+    </table>
+  </section>
+</main>
+
+<dialog id="dlgRestore" aria-labelledby="rT">
+  <h2 id="rT">Restore</h2>
+  <p>Puts the Plex settings and library from the backup onto this computer.</p>
+  <div class="warn">This overwrites the Plex settings and library on this computer. It cannot be undone.</div>
+  <div class="field"><label for="rVersion">Database version</label><select id="rVersion"></select></div>
+  <label class="check"><input type="checkbox" id="rForce">Restore even if drive or version problems are found</label>
+  <label class="check"><input type="checkbox" id="rSure">I understand this overwrites Plex on this computer</label>
+  <div class="buttons"><button type="button" data-close>Cancel</button><button type="button" class="danger" id="rGo" disabled>Restore</button></div>
+</dialog>
+
+<dialog id="dlgMove" aria-labelledby="mT">
+  <h2 id="mT">Move to a new PC</h2>
+  <p>On the new computer: install Plex, attach the media drives, then follow these steps in order.</p>
+  <div class="step"><div><b>1. Check drive match</b><span>Finds each media drive by serial number and checks the library folders.</span></div><button type="button" class="act" id="mCheck">Check</button></div>
+  <div class="step"><div><b>2. Fix drive letters</b><span>Only if step 1 reports a changed letter. Needs "Run as administrator".</span></div><button type="button" class="act" id="mFix">Fix</button></div>
+  <div class="step"><div><b>3. Restore</b><span>Restores settings and library, then starts Plex.</span></div><button type="button" class="act" id="mRestore">Restore</button></div>
+  <div class="buttons"><button type="button" data-close>Close</button></div>
+</dialog>
+
+<dialog id="dlgBrowse" aria-labelledby="bT">
+  <h2 id="bT">Choose backup folder</h2>
+  <p>Pick a folder on a different drive than Plex if you can.</p>
+  <div id="bPath"></div>
+  <div id="bList" role="list" aria-label="Folders"></div>
+  <label class="check"><input type="checkbox" id="bSub" checked>Create a "PlexBackup" folder inside the one I choose</label>
+  <div class="buttons"><button type="button" id="bUp">Up one level</button><button type="button" data-close>Cancel</button><button type="button" class="primary" id="bSelect">Use this folder</button></div>
+</dialog>
+
+<dialog id="dlgSettings" aria-labelledby="sT">
+  <h2 id="sT">Settings</h2>
+  <div class="field"><label for="sDest">Backup folder</label><div class="pick"><input type="text" id="sDest" spellcheck="false" autocomplete="off"><button type="button" id="sBrowse">Browse</button></div></div>
+  <div class="row">
+    <div class="field"><label for="sKeep">Database versions to keep</label><input type="number" id="sKeep" min="1" max="520"></div>
+  </div>
+  <label class="check"><input type="checkbox" id="sLogs">Include logs and crash reports</label>
+  <label class="check"><input type="checkbox" id="sCache">Include Cache folder</label>
+  <hr>
+  <div class="row">
+    <div class="field"><label for="sDay">Weekly backup day</label>
+      <select id="sDay"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="7">Sunday</option></select></div>
+    <div class="field"><label for="sTime">Time</label><input type="time" id="sTime"></div>
+  </div>
+  <div class="buttons" style="justify-content:flex-start">
+    <button type="button" class="act" id="sSchedule">Schedule weekly backup</button>
+    <button type="button" class="act" id="sUnschedule">Remove schedule</button>
+    <button type="button" class="act" id="sSelftest">Run self-test</button>
+  </div>
+  <div class="buttons"><button type="button" data-close>Cancel</button><button type="button" class="primary" id="sSave">Save</button></div>
+</dialog>
+
+<script>
+(function () {
+  'use strict';
+  var token = new URLSearchParams(location.search).get('t') || '';
+  var $ = function (id) { return document.getElementById(id); };
+  var status = null, polling = false, jobFrom = 0;
+  var titles = { backup: 'Backing up', check: 'Checking drive match', fix: 'Fixing drive letters', restore: 'Restoring',
+                 selftest: 'Running self-test', schedule: 'Scheduling weekly backup', unschedule: 'Removing schedule' };
+
+  function api(path, body) {
+    var opt = { headers: { 'X-Token': token } };
+    if (body !== undefined) { opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    return fetch(path, opt).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) { throw new Error(j.error || ('Request failed (' + r.status + ')')); }
+        return j;
+      });
+    });
+  }
+  function text(id, t) { $(id).textContent = t; }
+  function cls(id, c) { $(id).className = 's' + (c ? ' ' + c : ''); }
+  function niceDate(s) { // "2026-12-06 04:00" -> "Sun 6 Dec, 04:00"
+    var m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d:\d\d)/.exec(s || '');
+    if (!m) { return s || ''; }
+    var d = new Date(+m[1], +m[2] - 1, +m[3]);
+    return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + m[4];
+  }
+  function setBusy(b) {
+    document.querySelectorAll('.act').forEach(function (el) { el.disabled = b; });
+  }
+
+  function render(s) {
+    status = s;
+    text('ver', 'v' + s.version);
+    text('plexInfo', s.plexFound ? ('Plex ' + (s.plexVersion || '') + (s.plexRunning ? ' - running' : ' - stopped')) : 'Plex not found for this Windows user');
+    text('folder', 'Backup folder: ' + s.settings.dest);
+    var h = s.history || [];
+    if (h.length) {
+      text('lastV', niceDate(h[0].time));
+      text('lastS', h[0].ok ? 'Completed' : 'Failed'); cls('lastS', h[0].ok ? 'good' : 'bad');
+    } else { text('lastV', 'No backup yet'); text('lastS', 'Press "Back up now" to take the first one.'); cls('lastS'); }
+    if (s.incomplete) { text('lastS', 'Last backup did not finish. Run it again.'); cls('lastS', 'bad'); }
+    if (s.schedule && s.schedule.next) {
+      text('nextV', niceDate(s.schedule.next)); text('nextS', 'Weekly, ' + s.schedule.day + ' ' + s.schedule.time + '. Catches up if missed.');
+    } else if (s.schedule) { text('nextV', 'Scheduled'); text('nextS', 'A weekly task exists.'); }
+    else { text('nextV', 'Not scheduled'); text('nextS', 'Set a weekly backup in Settings.'); }
+    var v = s.versions || [];
+    text('dbV', v.length + (v.length === 1 ? ' version' : ' versions'));
+    text('dbS', v.length ? 'Newest: ' + niceDate(v[0].replace('PlexDB_', '').replace(/_(\d\d)(\d\d)\d\d\.zip$/, ' $1:$2')) : 'Created with each backup.');
+    var tb = $('hist'); tb.textContent = '';
+    if (!h.length) {
+      var tr0 = tb.insertRow(), td0 = tr0.insertCell(); td0.colSpan = 3; td0.style.color = 'var(--mute)'; td0.textContent = 'No backups have run yet.';
+    }
+    h.forEach(function (r) {
+      var tr = tb.insertRow();
+      tr.insertCell().textContent = niceDate(r.time);
+      var c = tr.insertCell(); c.textContent = r.ok ? 'Completed' : 'Failed'; c.className = r.ok ? 'good' : 'bad';
+      tr.insertCell().textContent = r.ok ? '' : r.msg;
+    });
+    if (s.jobRunning && !polling) { showJob(s.jobAction); }
+  }
+  function refresh() { return api('/api/status').then(render).catch(function () {}); }
+
+  function showJob(action) {
+    $('job').classList.add('show');
+    $('jobBar').className = 'bar';
+    text('jobTitle', (titles[action] || action) + '...');
+    $('jobLog').textContent = ''; jobFrom = 0; polling = true; setBusy(true); $('jobClose').disabled = true;
+    $('job').scrollIntoView({ block: 'nearest' });
+    pollJob();
+  }
+  function pollJob() {
+    api('/api/job?from=' + jobFrom).then(function (j) {
+      if (j.lines && j.lines.length) {
+        var log = $('jobLog'); log.textContent += j.lines.join('\n') + '\n'; log.scrollTop = log.scrollHeight;
+      }
+      jobFrom = j.next;
+      if (j.done) {
+        polling = false; setBusy(false); $('jobClose').disabled = false;
+        var name = titles[j.action] || j.action;
+        if (j.error) { $('jobBar').className = 'bar fail'; text('jobTitle', name + ' failed: ' + j.error); }
+        else { $('jobBar').className = 'bar done'; text('jobTitle', name + ': done'); }
+        refresh();
+      } else { setTimeout(pollJob, 700); }
+    }).catch(function () { setTimeout(pollJob, 1500); });
+  }
+  function start(action, extra) {
+    var body = Object.assign({ action: action }, extra || {});
+    return api('/api/run', body).then(function () { showJob(action); }).catch(function (e) {
+      $('job').classList.add('show'); $('jobBar').className = 'bar fail'; text('jobTitle', 'Could not start: ' + e.message); $('jobClose').disabled = false;
+    });
+  }
+
+  function collectSettings() {
+    return { dest: $('sDest').value, keep: parseInt($('sKeep').value, 10) || 8, logs: $('sLogs').checked, cache: $('sCache').checked,
+             day: $('sDay').value, time: $('sTime').value || '04:00' };
+  }
+  function saveSettings() { return api('/api/settings', collectSettings()).then(refresh); }
+
+  $('btnBackup').onclick = function () { start('backup'); };
+  $('btnSettings').onclick = function () {
+    if (!status) { return; }
+    var s = status.settings;
+    $('sDest').value = s.dest; $('sKeep').value = s.keep; $('sLogs').checked = s.logs; $('sCache').checked = s.cache;
+    $('sDay').value = s.day; $('sTime').value = s.time;
+    $('dlgSettings').showModal();
+  };
+  $('sSave').onclick = function () { saveSettings().then(function () { $('dlgSettings').close(); }).catch(function (e) { alert(e.message); }); };
+  $('sSchedule').onclick = function () { saveSettings().then(function () { $('dlgSettings').close(); start('schedule'); }).catch(function (e) { alert(e.message); }); };
+  $('sUnschedule').onclick = function () { $('dlgSettings').close(); start('unschedule'); };
+  $('sSelftest').onclick = function () { $('dlgSettings').close(); start('selftest'); };
+
+  function openRestore() {
+    var sel = $('rVersion'); sel.textContent = '';
+    sel.add(new Option('Latest backup (recommended)', ''));
+    ((status && status.versions) || []).forEach(function (v) { sel.add(new Option(v, v)); });
+    $('rSure').checked = false; $('rForce').checked = false; $('rGo').disabled = true;
+    $('dlgRestore').showModal();
+  }
+  $('btnRestore').onclick = openRestore;
+  $('rSure').onchange = function () { $('rGo').disabled = !$('rSure').checked; };
+  $('rGo').onclick = function () { $('dlgRestore').close(); start('restore', { version: $('rVersion').value, force: $('rForce').checked }); };
+
+  $('btnMove').onclick = function () { $('dlgMove').showModal(); };
+  $('mCheck').onclick = function () { $('dlgMove').close(); start('check'); };
+  $('mFix').onclick = function () { $('dlgMove').close(); start('fix'); };
+  $('mRestore').onclick = function () { $('dlgMove').close(); openRestore(); };
+
+  // ---- folder picker ----
+  var bCur = null, bDone = null;
+  function bLoad(path) {
+    api('/api/browse?path=' + encodeURIComponent(path || '')).then(function (r) {
+      bCur = r;
+      text('bPath', r.path ? r.path + (r.hasBackup ? '  (contains a backup)' : '') : 'This PC');
+      $('bUp').disabled = r.isRoot; $('bSelect').disabled = !r.path;
+      $('bSub').checked = !(r.hasBackup || /[\\/]PlexBackup$/i.test(r.path));
+      var list = $('bList'); list.textContent = '';
+      if (r.error || !r.dirs.length) {
+        var e = document.createElement('div'); e.className = 'empty'; e.textContent = r.error || 'No subfolders here.'; list.appendChild(e);
+      }
+      r.dirs.forEach(function (d) {
+        var b = document.createElement('button'); b.type = 'button'; b.textContent = d.name; b.setAttribute('role', 'listitem');
+        b.onclick = function () { bLoad(d.path); }; list.appendChild(b);
+      });
+      list.scrollTop = 0;
+    }).catch(function (e) { text('bPath', e.message); });
+  }
+  function pickFolder(startAt, done) {
+    bDone = done; $('dlgBrowse').showModal();
+    // start in the parent of the current folder so its siblings are visible
+    bLoad(String(startAt || '').replace(/[\\/][^\\/]*$/, '') || '');
+  }
+  $('bUp').onclick = function () { if (bCur) { bLoad(bCur.parent); } };
+  $('bSelect').onclick = function () {
+    if (!bCur || !bCur.path) { return; }
+    var p = bCur.path, sep = p.indexOf('\\') >= 0 || /^[A-Za-z]:/.test(p) ? '\\' : '/';
+    if ($('bSub').checked) { p = p.replace(/[\\/]+$/, '') + sep + 'PlexBackup'; }
+    $('dlgBrowse').close(); if (bDone) { bDone(p); }
+  };
+  $('sBrowse').onclick = function () { pickFolder($('sDest').value, function (p) { $('sDest').value = p; }); };
+  $('btnFolder').onclick = function () {
+    if (!status) { return; }
+    pickFolder(status.settings.dest, function (p) {
+      var s = Object.assign({}, status.settings, { dest: p });
+      api('/api/settings', s).then(refresh).catch(function (e) { alert(e.message); });
+    });
+  };
+
+  $('jobClose').onclick = function () { $('job').classList.remove('show'); };
+  document.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = function () { b.closest('dialog').close(); }; });
+
+  function ping() { api('/api/ping', {}).catch(function () {}); }
+  setInterval(ping, 5000); ping();
+  setInterval(function () { if (!polling) { refresh(); } }, 15000);
+  window.addEventListener('pagehide', function () {
+    navigator.sendBeacon('/api/quit?t=' + encodeURIComponent(token), new Blob(['{}'], { type: 'application/json' }));
+  });
+  refresh();
+})();
+</script>
+</body>
+</html>

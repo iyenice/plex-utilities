@@ -1,0 +1,498 @@
+package main
+
+// Windowed mode: the exe serves its own page on 127.0.0.1 and opens it as an
+// app window. No extra files and nothing to install.
+
+import (
+	"bufio"
+	"crypto/rand"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+//go:embed ui.html
+var uiHTML []byte
+
+// ---------- settings (kept next to the exe, so the tool stays portable) ----------
+
+type Settings struct {
+	Dest  string `json:"dest"`
+	Logs  bool   `json:"logs"`
+	Cache bool   `json:"cache"`
+	Keep  int    `json:"keep"`
+	Day   string `json:"day"`
+	Time  string `json:"time"`
+}
+
+func settingsPath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "PlexBackup.json"
+	}
+	return filepath.Join(filepath.Dir(exe), "PlexBackup.json")
+}
+
+func normalize(s Settings) Settings {
+	s.Dest = strings.Trim(strings.TrimSpace(s.Dest), `"`)
+	if s.Dest == "" {
+		s.Dest = defaultDest()
+	}
+	if s.Keep < 1 || s.Keep > 520 {
+		s.Keep = 8
+	}
+	if _, ok := dayCodes[strings.ToLower(s.Day)]; !ok {
+		s.Day = "7"
+	}
+	if t, err := parseTime(s.Time); err == nil {
+		s.Time = t
+	} else {
+		s.Time = "04:00"
+	}
+	return s
+}
+
+func loadSettings(path string) Settings {
+	var s Settings
+	if b, err := os.ReadFile(path); err == nil {
+		json.Unmarshal(b, &s)
+	}
+	return normalize(s)
+}
+
+func saveSettings(path string, s Settings) error {
+	b, _ := json.MarshalIndent(normalize(s), "", "  ")
+	return os.WriteFile(path, b, 0644)
+}
+
+func (s Settings) options() options {
+	return options{dest: s.Dest, logs: s.Logs, cache: s.Cache, keep: s.Keep, day: s.Day, at: s.Time}
+}
+
+// ---------- history and schedule, for the dashboard ----------
+
+type HistoryRow struct {
+	Time string `json:"time"`
+	OK   bool   `json:"ok"`
+	Msg  string `json:"msg"`
+}
+
+// parseHistory returns the newest rows first.
+func parseHistory(text string, max int) []HistoryRow {
+	rows := []HistoryRow{}
+	lines := strings.Split(strings.ReplaceAll(text, "\r", ""), "\n")
+	for i := len(lines) - 1; i >= 0 && len(rows) < max; i-- {
+		l := lines[i]
+		if len(l) < 21 || l[19:21] != "  " {
+			continue
+		}
+		if _, err := time.Parse("2006-01-02 15:04:05", l[:19]); err != nil {
+			continue
+		}
+		msg := l[21:]
+		rows = append(rows, HistoryRow{Time: l[:16], OK: msg == "OK", Msg: strings.TrimPrefix(msg, "ERROR: ")})
+	}
+	return rows
+}
+
+type Schedule struct {
+	Day  string `json:"day"`  // Sunday
+	Time string `json:"time"` // 04:00
+	Next string `json:"next"` // 2026-12-13 04:00
+}
+
+// parseTaskXML reads the day and time out of "schtasks /Query /XML" output.
+func parseTaskXML(out string) (day, at string, ok bool) {
+	if i := strings.Index(out, "<Task"); i >= 0 {
+		out = out[i:]
+	} else {
+		return "", "", false
+	}
+	var t struct {
+		Triggers struct {
+			CalendarTrigger struct {
+				StartBoundary  string
+				ScheduleByWeek struct {
+					DaysOfWeek struct {
+						Days []struct{ XMLName xml.Name } `xml:",any"`
+					}
+				}
+			}
+		}
+	}
+	if err := xml.Unmarshal([]byte(out), &t); err != nil {
+		return "", "", false
+	}
+	ct := t.Triggers.CalendarTrigger
+	if len(ct.ScheduleByWeek.DaysOfWeek.Days) == 0 || len(ct.StartBoundary) < 16 {
+		return "", "", false
+	}
+	return ct.ScheduleByWeek.DaysOfWeek.Days[0].XMLName.Local, ct.StartBoundary[11:16], true
+}
+
+func nextRun(day, at string, now time.Time) string {
+	hm, err := time.Parse("15:04", at)
+	if err != nil {
+		return ""
+	}
+	for i := 0; i <= 7; i++ {
+		d := now.AddDate(0, 0, i)
+		c := time.Date(d.Year(), d.Month(), d.Day(), hm.Hour(), hm.Minute(), 0, 0, now.Location())
+		if c.Weekday().String() == day && c.After(now) {
+			return c.Format("2006-01-02 15:04")
+		}
+	}
+	return ""
+}
+
+func currentSchedule() *Schedule {
+	out, err := command("schtasks", "/Query", "/TN", taskName, "/XML").Output()
+	if err != nil {
+		return nil
+	}
+	day, at, ok := parseTaskXML(string(out))
+	if !ok {
+		return &Schedule{Day: "scheduled", Time: "", Next: ""}
+	}
+	return &Schedule{Day: day, Time: at, Next: nextRun(day, at, time.Now())}
+}
+
+// ---------- folder picker ----------
+
+type BrowseEntry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+type BrowseResult struct {
+	Path      string        `json:"path"`      // "" = the list of drives
+	Parent    string        `json:"parent"`    // "" = go back to the list of drives
+	IsRoot    bool          `json:"isRoot"`    // nothing above this level
+	HasBackup bool          `json:"hasBackup"` // this folder already holds a Plex Backup
+	Dirs      []BrowseEntry `json:"dirs"`
+	Error     string        `json:"error,omitempty"`
+}
+
+// browse lists the subfolders of path (names only). An empty path lists the
+// drives on Windows.
+func browse(path string) BrowseResult {
+	res := BrowseResult{Dirs: []BrowseEntry{}}
+	if path == "" {
+		if runtime.GOOS != "windows" {
+			path = "/"
+		} else {
+			res.IsRoot = true
+			for _, d := range listDrivesFn() {
+				label := d.Letter
+				if d.Label != "" {
+					label += "  " + d.Label
+				} else if d.UNC != "" {
+					label += "  " + d.UNC
+				}
+				res.Dirs = append(res.Dirs, BrowseEntry{Name: label, Path: d.Letter + `\`})
+			}
+			return res
+		}
+	}
+	path = filepath.Clean(path)
+	res.Path = path
+	if parent := filepath.Dir(path); parent != path {
+		res.Parent = parent
+	} else if runtime.GOOS != "windows" {
+		res.IsRoot = true
+	}
+	res.HasBackup = exists(filepath.Join(path, "DriveMap.json")) || exists(filepath.Join(path, "Versions"))
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		res.Error = "cannot open this folder"
+		return res
+	}
+	for _, e := range entries {
+		n := e.Name()
+		if !e.IsDir() || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "$") || strings.EqualFold(n, "System Volume Information") {
+			continue
+		}
+		res.Dirs = append(res.Dirs, BrowseEntry{Name: n, Path: filepath.Join(path, n)})
+		if len(res.Dirs) >= 500 {
+			break
+		}
+	}
+	sort.Slice(res.Dirs, func(i, j int) bool { return strings.ToLower(res.Dirs[i].Name) < strings.ToLower(res.Dirs[j].Name) })
+	return res
+}
+
+// ---------- the one running job ----------
+
+type jobState struct {
+	mu      sync.Mutex
+	running bool
+	done    bool
+	action  string
+	err     string
+	lines   []string
+}
+
+func (j *jobState) add(line string) {
+	j.mu.Lock()
+	if j.running {
+		j.lines = append(j.lines, line)
+	}
+	j.mu.Unlock()
+}
+
+type guiServer struct {
+	token    string
+	setPath  string
+	job      jobState
+	lastPing atomic.Int64
+	quitAt   atomic.Int64
+	runFn    func(cmd string, o options) error // replaced in tests
+	schedFn  func() *Schedule
+}
+
+func newGUIServer(setPath string) *guiServer {
+	b := make([]byte, 16)
+	rand.Read(b)
+	g := &guiServer{token: hex.EncodeToString(b), setPath: setPath, runFn: run, schedFn: currentSchedule}
+	g.lastPing.Store(time.Now().Unix())
+	return g
+}
+
+var guiActions = map[string]bool{"backup": true, "check": true, "fix": true, "restore": true,
+	"selftest": true, "schedule": true, "unschedule": true}
+
+func (g *guiServer) start(action string, o options) bool {
+	g.job.mu.Lock()
+	if g.job.running {
+		g.job.mu.Unlock()
+		return false
+	}
+	g.job.running, g.job.done, g.job.action, g.job.err, g.job.lines = true, false, action, "", nil
+	g.job.mu.Unlock()
+	go func() {
+		err := g.runFn(action, o)
+		time.Sleep(150 * time.Millisecond) // let the last output lines arrive
+		g.job.mu.Lock()
+		if err != nil {
+			g.job.err = err.Error()
+		}
+		g.job.running, g.job.done = false, true
+		g.job.mu.Unlock()
+	}()
+	return true
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func (g *guiServer) handler() http.Handler {
+	mux := http.NewServeMux()
+	// Every request must carry the random token: other programs and web pages
+	// on this computer cannot drive the tool.
+	auth := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			t := r.Header.Get("X-Token")
+			if t == "" {
+				t = r.URL.Query().Get("t")
+			}
+			if t != g.token {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			h(w, r)
+		}
+	}
+	post := func(h http.HandlerFunc) http.HandlerFunc {
+		return auth(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost {
+				http.Error(w, "POST only", http.StatusMethodNotAllowed)
+				return
+			}
+			h(w, r)
+		})
+	}
+
+	mux.HandleFunc("/", auth(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(uiHTML)
+	}))
+
+	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+
+	mux.HandleFunc("/api/status", auth(func(w http.ResponseWriter, r *http.Request) {
+		s := loadSettings(g.setPath)
+		hist, _ := os.ReadFile(filepath.Join(s.Dest, "backup-history.log"))
+		versions := []string{}
+		for _, v := range listVersions(s.Dest) {
+			versions = append([]string{filepath.Base(v)}, versions...) // newest first
+		}
+		running, exe := runningPlexFn()
+		if exe == "" {
+			exe = findPlexFile("", "Plex Media Server.exe")
+		}
+		g.job.mu.Lock()
+		jr, ja := g.job.running, g.job.action
+		g.job.mu.Unlock()
+		writeJSON(w, 200, map[string]any{
+			"version":     appVersion,
+			"settings":    s,
+			"history":     parseHistory(string(hist), 8),
+			"versions":    versions,
+			"schedule":    g.schedFn(),
+			"plexRunning": running,
+			"plexVersion": plexVersionFn(exe),
+			"plexFound":   exe != "",
+			"hasBackup":   backupHasDatabase(filepath.Join(s.Dest, "Data")),
+			"incomplete":  exists(filepath.Join(s.Dest, incompleteFlag)),
+			"jobRunning":  jr,
+			"jobAction":   ja,
+		})
+	}))
+
+	mux.HandleFunc("/api/settings", post(func(w http.ResponseWriter, r *http.Request) {
+		var s Settings
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&s); err != nil {
+			writeJSON(w, 400, map[string]string{"error": "invalid settings"})
+			return
+		}
+		if err := saveSettings(g.setPath, s); err != nil {
+			writeJSON(w, 500, map[string]string{"error": "could not save settings: " + err.Error()})
+			return
+		}
+		writeJSON(w, 200, normalize(s))
+	}))
+
+	mux.HandleFunc("/api/browse", auth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, browse(r.URL.Query().Get("path")))
+	}))
+
+	mux.HandleFunc("/api/run", post(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Action  string `json:"action"`
+			Version string `json:"version"`
+			Force   bool   `json:"force"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil || !guiActions[req.Action] {
+			writeJSON(w, 400, map[string]string{"error": "unknown action"})
+			return
+		}
+		o := loadSettings(g.setPath).options()
+		if req.Action == "restore" {
+			// the window asked for confirmation; drive or version problems still
+			// stop the restore unless the user ticked "restore anyway"
+			o.yes, o.strict = true, !req.Force
+			if req.Version != "" {
+				o.version = filepath.Base(req.Version)
+			}
+		}
+		if !g.start(req.Action, o) {
+			writeJSON(w, 409, map[string]string{"error": "another task is still running"})
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"started": true})
+	}))
+
+	mux.HandleFunc("/api/job", auth(func(w http.ResponseWriter, r *http.Request) {
+		from, _ := strconv.Atoi(r.URL.Query().Get("from"))
+		g.job.mu.Lock()
+		defer g.job.mu.Unlock()
+		if from < 0 || from > len(g.job.lines) {
+			from = 0
+		}
+		writeJSON(w, 200, map[string]any{
+			"running": g.job.running, "done": g.job.done, "action": g.job.action,
+			"error": g.job.err, "lines": append([]string{}, g.job.lines[from:]...), "next": len(g.job.lines),
+		})
+	}))
+
+	mux.HandleFunc("/api/ping", post(func(w http.ResponseWriter, r *http.Request) {
+		g.lastPing.Store(time.Now().Unix())
+		g.quitAt.Store(0)
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
+
+	mux.HandleFunc("/api/quit", post(func(w http.ResponseWriter, r *http.Request) {
+		// the window is closing (or reloading: a ping within 3 s cancels this)
+		g.quitAt.Store(time.Now().Unix() + 3)
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
+	return mux
+}
+
+// shouldExit: the window said goodbye, or has been silent for 90 s (hidden
+// windows are throttled to one timer a minute), and no task is running.
+func (g *guiServer) shouldExit(now int64) bool {
+	g.job.mu.Lock()
+	running := g.job.running
+	g.job.mu.Unlock()
+	if running {
+		return false
+	}
+	if q := g.quitAt.Load(); q != 0 && now >= q {
+		return true
+	}
+	return now-g.lastPing.Load() > 90
+}
+
+func runGUI() {
+	guiMode = true
+	g := newGUIServer(settingsPath())
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		alertFn("Plex Backup", "Could not start: "+err.Error())
+		return
+	}
+	url := fmt.Sprintf("http://%s/?t=%s", ln.Addr().String(), g.token)
+
+	// everything the engine prints goes to the window's log panel
+	orig := os.Stdout
+	if r, w, err := os.Pipe(); err == nil {
+		os.Stdout, os.Stderr, robocopyOut = w, w, w
+		go func() {
+			sc := bufio.NewScanner(r)
+			sc.Buffer(make([]byte, 64*1024), 1<<20)
+			for sc.Scan() {
+				g.job.add(strings.TrimRight(sc.Text(), "\r"))
+			}
+		}()
+	}
+	if os.Getenv("PLEXBACKUP_NO_WINDOW") != "" {
+		fmt.Fprintln(orig, url) // for testing: print the address instead of opening a window
+	} else {
+		detachConsole()
+		if err := openWindow(url); err != nil {
+			alertFn("Plex Backup", "Could not open the window: "+err.Error())
+			return
+		}
+	}
+	go func() {
+		for range time.Tick(time.Second) {
+			if g.shouldExit(time.Now().Unix()) {
+				os.Exit(0)
+			}
+		}
+	}()
+	http.Serve(ln, g.handler())
+}

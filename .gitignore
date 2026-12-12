@@ -1,0 +1,6 @@
+*.exe
+*.zip
+PlexBackup/
+PlexBackup.json
+PlexBackup-selftest.txt
+testdata/fuzz/

@@ -1,0 +1,22 @@
+//go:build !windows
+
+package main
+
+import (
+	"errors"
+	"os/exec"
+)
+
+// Non-Windows builds exist only so the unit tests can run.
+func regString(string) string             { return "" }
+func regKeyExists() bool                  { return false }
+func runningPlex() (bool, string)         { return false, "" }
+func listDrives() []Drive                 { return nil }
+func changeLetter(cur, want string) error { return errors.New("Windows only") }
+func volumeName(string) string            { return "" }
+func plexVersion(string) string           { return "" }
+func freeSpace(string) (uint64, bool)     { return 0, false }
+func alertBox(title, text string)         {}
+func hideChild(*exec.Cmd)                 {}
+func detachConsole()                      {}
+func openWindow(url string) error         { return errors.New("Windows only") }

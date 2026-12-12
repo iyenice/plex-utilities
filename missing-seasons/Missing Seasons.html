@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Missing Seasons</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2317191d'/%3E%3Crect x='6' y='9' width='5' height='14' rx='1.5' fill='%23e8a317'/%3E%3Crect x='13.5' y='9' width='5' height='14' rx='1.5' fill='none' stroke='%23e8a317' stroke-width='1.6' stroke-dasharray='2.4 2'/%3E%3Crect x='21' y='9' width='5' height='14' rx='1.5' fill='%23e8a317'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#131518; --panel:#1b1e23; --line:#2b3038; --text:#e9ebee; --dim:#98a0ac;
+  --accent:#e8a317; --accent-ink:#1a1405; --have:#2c323b; --have-ink:#aeb6c2; --bad:#ff8a70;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+select{color-scheme:dark}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:900px;margin:0 auto;padding:0 22px 48px}
+
+header{position:sticky;top:0;z-index:5;background:rgba(19,21,24,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:14px;padding-top:14px;padding-bottom:14px}
+.mark{display:flex;gap:3px;align-items:center}
+.mark i{display:block;width:7px;height:20px;border-radius:2px;background:var(--accent)}
+.mark i:nth-child(2){background:none;border:1.5px dashed var(--accent)}
+h1{font-size:17px;font-weight:650;margin:0;letter-spacing:.1px}
+.who{margin-left:auto;display:flex;align-items:center;gap:10px;color:var(--dim);font-size:13.5px;min-width:0}
+.who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:7px 13px;font-size:13.5px;white-space:nowrap}
+.btn:hover{border-color:#414855}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:650}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.big{padding:12px 22px;font-size:15.5px;border-radius:10px}
+.btn:disabled{opacity:.5;cursor:default}
+
+.center{max-width:470px;margin:11vh auto 0;text-align:center}
+.center h2{font-size:25px;font-weight:650;margin:0 0 10px;letter-spacing:-.2px}
+.center p{color:var(--dim);margin:0 0 24px}
+.center .small{font-size:13px;margin-top:22px}
+.err{color:var(--bad);margin:16px 0 0}
+.linkbtn{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+
+.bar{height:6px;border-radius:3px;background:var(--have);overflow:hidden;margin:20px 0 10px}
+.bar b{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.bar.busy b{width:35%;animation:slide 1.2s ease-in-out infinite}
+@keyframes slide{0%{margin-left:-35%}100%{margin-left:100%}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.stats{display:flex;gap:12px;margin:22px 0 16px;flex-wrap:wrap}
+.stat{flex:1 1 130px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.stat b{display:block;font-size:28px;font-weight:650;line-height:1.1;font-variant-numeric:tabular-nums}
+.stat.hot b{color:var(--accent)}
+.stat span{color:var(--dim);font-size:13px}
+
+.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:3px;gap:2px}
+.seg button{border:0;background:none;border-radius:6px;padding:5px 11px;font-size:13.5px;color:var(--dim)}
+.seg button[aria-pressed=true]{background:var(--have);color:var(--text)}
+.seg button em{font-style:normal;opacity:.7;margin-left:4px;font-variant-numeric:tabular-nums}
+.search{flex:1 1 160px;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 11px;font-size:13.5px}
+.search::placeholder{color:#6d7582}
+.meta{color:var(--dim);font-size:12.5px;margin:10px 0 4px;display:flex;gap:14px;flex-wrap:wrap}
+.key{display:inline-flex;align-items:center;gap:6px}
+.notes{color:var(--bad);font-size:13px;margin:10px 0}
+
+.show{padding:15px 0;border-bottom:1px solid var(--line)}
+.show h3{margin:0;font-size:15.5px;font-weight:600;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.show h3 small{font-weight:400;color:var(--dim);font-size:13px}
+.show .lib{margin-left:auto;font-weight:400;color:var(--dim);font-size:12.5px}
+.gap{margin:3px 0 0;font-size:13.5px;color:var(--accent)}
+.gap.ok{color:var(--dim)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+.chip{min-width:34px;text-align:center;padding:2px 7px;border-radius:6px;font-size:12.5px;font-variant-numeric:tabular-nums;
+  background:var(--have);color:var(--have-ink);border:1.5px solid transparent}
+.chip.missing{background:rgba(232,163,23,.1);border-color:var(--accent);color:var(--accent);font-weight:650}
+.chip.partial{border-color:rgba(232,163,23,.6);color:var(--text)}
+.chip.partial i{font-style:normal;color:var(--accent);font-weight:650;margin-left:4px}
+.gap.eps{color:#d9b86a}
+button.chip{font:inherit;font-size:12.5px;cursor:pointer}
+button.chip:hover{filter:brightness(1.25)}
+.chip.ignored{background:none;border:1.5px solid var(--line);color:#6d7582;text-decoration:line-through}
+.tag{font-size:11.5px;font-weight:600;padding:1px 7px;border-radius:20px;border:1px solid var(--line);color:var(--dim);align-self:center}
+.tag.airing{color:#7fd6a0;border-color:rgba(127,214,160,.4)}
+.show h3 .acts{margin-left:auto;display:flex;gap:12px;align-items:baseline;font-weight:400}
+.show h3 .lib{margin-left:0}
+.mini{background:none;border:0;padding:0;color:var(--dim);font-size:12.5px;text-decoration:underline;text-underline-offset:3px}
+.mini:hover{color:var(--text)}
+.sel{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 9px;font-size:13.5px}
+.hint{color:var(--dim);font-size:12.5px;margin:2px 0 4px}
+.chip.upcoming{background:none;border:1.5px dashed #4a515d;color:#727a87}
+.empty{color:var(--dim);text-align:center;padding:46px 0}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 15px;border-radius:8px;font-size:13.5px;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.on{opacity:1}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="mark" aria-hidden="true"><i></i><i></i><i></i></div>
+  <h1>Missing Seasons</h1>
+  <div class="who" id="who" hidden>
+    <span id="user"></span>
+    <button class="btn" id="rescan">Rescan</button>
+    <button class="btn" id="logout">Sign out</button>
+  </div>
+</div></header>
+
+<main class="wrap">
+  <section class="center" id="vSignedOut" hidden>
+    <h2>See which seasons you don't have</h2>
+    <p>Sign in with your Plex account and this app compares every show in your libraries with Plex's own season and episode lists.</p>
+    <button class="btn primary big" id="login">Sign in with Plex</button>
+    <p class="err" id="loginErr" hidden></p>
+    <p class="small">Sign-in happens on plex.tv. This page never sees your password and talks only to Plex.</p>
+  </section>
+
+  <section class="center" id="vLogin" hidden>
+    <h2>Finish signing in</h2>
+    <p>A plex.tv tab has opened. Sign in there, then come back to this tab; it continues by itself.</p>
+    <div class="bar busy"><b></b></div>
+    <p class="small"><a class="linkbtn" id="reopen" target="_blank" rel="noopener" href="#">Open the sign-in page again</a> &nbsp;·&nbsp; <button class="linkbtn" id="cancel">Cancel</button></p>
+  </section>
+
+  <section class="center" id="vScan" hidden>
+    <h2>Checking your shows</h2>
+    <div class="bar" id="bar"><b id="barFill"></b></div>
+    <p id="phase"></p>
+  </section>
+
+  <section class="center" id="vError" hidden>
+    <h2>The scan didn't finish</h2>
+    <p class="err" id="scanErr"></p>
+    <p class="err" id="scanErrNotes"></p>
+    <p style="margin-top:22px"><button class="btn primary" id="retry">Try again</button></p>
+  </section>
+
+  <section id="vResults" hidden>
+    <div class="stats">
+      <div class="stat hot"><b id="nSeasons">0</b><span>seasons missing</span></div>
+      <div class="stat hot"><b id="nEps">0</b><span>episodes missing</span></div>
+      <div class="stat"><b id="nShows">0</b><span id="nShowsLbl">shows with gaps</span></div>
+      <div class="stat"><b id="nTotal">0</b><span>shows checked</span></div>
+    </div>
+    <div class="notes" id="notes" hidden></div>
+    <div class="tools">
+      <div class="seg" id="seg" role="group" aria-label="Filter shows"></div>
+      <select class="sel" id="statusSel" aria-label="Filter by show status"><option value="">Ended and airing</option><option value="ended">Ended only</option><option value="airing">Still airing only</option></select>
+      <input class="search" id="q" type="search" placeholder="Search shows" aria-label="Search shows">
+      <button class="btn" id="copy">Copy list</button>
+    </div>
+    <div class="meta">
+      <span class="key"><span class="chip">S1</span> on your server</span>
+      <span class="key"><span class="chip missing">S2</span> missing</span>
+      <span class="key"><span class="chip partial">S3<i>−2</i></span> 2 episodes missing</span>
+      <span class="key"><span class="chip upcoming">S4</span> not out yet</span>
+      <span id="when" style="margin-left:auto"></span>
+    </div>
+    <p class="hint">Click a missing season to ignore it, or use "Ignore show". Ignored items leave the totals. <span id="statusProg"></span></p>
+    <div id="list"></div>
+  </section>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const T = window.__MS || {};
+const PLEXTV = T.plextv || 'https://plex.tv';
+const PROVIDER = T.provider || 'https://metadata.provider.plex.tv';
+const PRODUCT = 'Missing Seasons';
+const TVMAZE = T.tvmaze || 'https://api.tvmaze.com';
+const TVGAP = T.tvgap === undefined ? 550 : T.tvgap; // pause between TVmaze lookups (its limit is 20 per 10 s)
+
+// Settings live in this browser only. Falls back to memory if storage is off.
+const mem = {};
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return mem[k] || null; } },
+  set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch (e) {} },
+  del(k) { delete mem[k]; try { localStorage.removeItem(k); } catch (e) {} },
+};
+let clientId = store.get('ms.clientId');
+if (!clientId) {
+  clientId = 'missing-seasons-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  store.set('ms.clientId', clientId);
+}
+let token = store.get('ms.token'), user = store.get('ms.user') || '';
+let shows = [], filter = 'missing', loginRun = 0, scanRun = 0, scanning = false;
+const loadJSON = (k, d) => { try { return JSON.parse(store.get(k)) || d; } catch (e) { return d; } };
+let ignore = loadJSON('ms.ignore', {shows: {}, seasons: {}});   // what you chose not to count
+ignore.shows = ignore.shows || {}; ignore.seasons = ignore.seasons || {};
+let statusCache = loadJSON('ms.status', {});                    // show id -> {s: 'ended'|'airing'|'unsure'|'none', t: time}
+
+// Every Plex call is a plain request with the details in the address, so the
+// browser needs no extra permission round-trip.
+async function plex(url, params, opt = {}) {
+  const q = new URLSearchParams({'X-Plex-Product': PRODUCT, 'X-Plex-Version': '1.0', 'X-Plex-Client-Identifier': clientId,
+    'X-Plex-Platform': 'Web', 'X-Plex-Device-Name': PRODUCT, ...params});
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), opt.timeout || 40000);
+  try {
+    const r = await fetch(url + (url.includes('?') ? '&' : '?') + q, {method: opt.method || 'GET', body: opt.body, headers: {Accept: 'application/json'}, signal: ctl.signal, cache: 'no-store'});
+    if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status + ' from ' + new URL(url).host), {status: r.status});
+    return opt.noBody ? null : await r.json();
+  } finally { clearTimeout(timer); }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const num = v => (v === undefined || v === null || v === '' || isNaN(+v)) ? null : Math.trunc(+v);
+
+// ---- sign-in ------------------------------------------------------------
+async function login() {
+  const run = ++loginRun;
+  $('loginErr').hidden = true;
+  const win = window.open('', '_blank'); // opened right on the click so the browser allows it
+  let pin;
+  try {
+    pin = await plex(PLEXTV + '/api/v2/pins', {}, {method: 'POST', body: new URLSearchParams({strong: 'true'})});
+    if (!pin.code) throw new Error('no code');
+  } catch (e) {
+    if (win) win.close();
+    $('loginErr').hidden = false; $('loginErr').textContent = "Couldn't reach plex.tv. Check your connection and try again.";
+    return;
+  }
+  const q = new URLSearchParams({clientID: clientId, code: pin.code, 'context[device][product]': PRODUCT});
+  const url = 'https://app.plex.tv/auth#?' + q.toString().replace(/\+/g, '%20');
+  $('reopen').href = url;
+  if (win) win.location = url;
+  view('vLogin');
+  const until = Date.now() + 10 * 60000;
+  while (Date.now() < until && run === loginRun) {
+    await sleep(2000);
+    if (run !== loginRun) return;
+    let got;
+    try { got = await plex(`${PLEXTV}/api/v2/pins/${pin.id}`, {code: pin.code}); }
+    catch (e) { if (e.status === 404) break; continue; }
+    if (got.authToken) {
+      token = got.authToken; store.set('ms.token', token);
+      loginRun++;
+      start();
+      return;
+    }
+  }
+  if (run === loginRun) { loginRun++; signedOut("Sign-in wasn't finished in time. Try again."); }
+}
+
+function signedOut(msg) {
+  scanRun++; scanning = false;
+  token = null; user = ''; shows = [];
+  store.del('ms.token'); store.del('ms.user');
+  $('who').hidden = true;
+  $('loginErr').hidden = !msg; $('loginErr').textContent = msg || '';
+  view('vSignedOut');
+}
+
+async function start() {
+  $('who').hidden = false; $('user').textContent = user;
+  scan();
+  try {
+    const u = await plex(PLEXTV + '/api/v2/user', {'X-Plex-Token': token});
+    user = u.title || u.username || u.email || ''; store.set('ms.user', user); $('user').textContent = user;
+  } catch (e) { if (e.status === 401) signedOut('Plex no longer accepts the saved sign-in. Please sign in again.'); }
+}
+
+// ---- scan ---------------------------------------------------------------
+function progress(phase, done, total) {
+  $('phase').textContent = total ? `${phase} ${done} of ${total} shows` : phase;
+  $('bar').classList.toggle('busy', !total);
+  $('barFill').style.width = total ? (100 * done / total) + '%' : '';
+}
+
+// Try every address of a server at once; prefer local, then direct, then relay.
+async function pickConnection(srv) {
+  const cands = [], seen = new Set();
+  const add = (uri, rank) => { uri = (uri || '').replace(/\/+$/, ''); if (uri && !seen.has(uri)) { seen.add(uri); cands.push({uri, rank}); } };
+  for (const c of srv.connections || []) {
+    if (c.relay) add(c.uri, 4);
+    else if (c.local) { add(c.uri, 0); if (c.address && c.port && location.protocol !== 'https:') add(`http://${c.address}:${c.port}`, 1); }
+    else add(c.uri, 2);
+  }
+  if (!cands.length) throw new Error('no addresses published');
+  await Promise.all(cands.map(async c => {
+    try { await plex(c.uri + '/identity', {'X-Plex-Token': srv.accessToken}, {timeout: 6000, noBody: true}); c.ok = true; } catch (e) {}
+  }));
+  const good = cands.filter(c => c.ok).sort((a, b) => a.rank - b.rank)[0];
+  if (!good) throw new Error(`server did not answer on any of its ${cands.length} addresses`);
+  return good.uri;
+}
+
+// Everything Plex's online database lists under a show: its seasons
+// ("children") or all of its episodes ("grandchildren"). It answers in pages.
+async function providerList(id, kind) {
+  const all = [], seen = new Set();
+  for (let start = 0; start < 20000;) {
+    let c, err;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try { c = await plex(`${PROVIDER}/library/metadata/${encodeURIComponent(id)}/${kind}`, {'X-Plex-Token': token, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': 100}); err = null; break; }
+      catch (e) { err = e; if (e.status && e.status !== 429 && e.status < 500) break; await sleep((attempt + 1) * 1500); }
+    }
+    if (err) throw err;
+    const got = (c.MediaContainer && c.MediaContainer.Metadata) || [];
+    let fresh = 0;
+    for (const g of got) {
+      const k = g.ratingKey || g.guid || `${g.parentIndex}|${g.index}|${g.title}`;
+      if (!seen.has(k)) { seen.add(k); fresh++; all.push(g); }
+    }
+    start += got.length;
+    const total = num(c.MediaContainer && c.MediaContainer.totalSize);
+    if (!fresh || (total !== null && start >= total)) break;
+  }
+  return all;
+}
+
+// Every episode a library holds, read in slices and without the heavy file details.
+async function ownedEpisodes(at, auth) {
+  const all = [];
+  for (let start = 0; start < 500000;) {
+    const c = (await plex(at, {...auth, type: 4, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': 1000,
+      excludeElements: 'Media,Role,Director,Writer,Collection', excludeFields: 'summary,thumb,art'}, {timeout: 120000})).MediaContainer || {};
+    const got = c.Metadata || [];
+    all.push(...got);
+    start += got.length;
+    const total = num(c.totalSize);
+    if (!got.length || total === null || start >= total) break;
+  }
+  return all;
+}
+
+function compare(show, all, episodes, today) {
+  const state = new Map(), seasonOf = new Map();
+  for (const it of all) {
+    const n = num(it.index);
+    if (it.ratingKey && n !== null) seasonOf.set(String(it.ratingKey), n);
+    if (n === null || n < 1) continue; // specials are not counted
+    let st = 'missing';
+    if (/^\d{4}-\d{2}-\d{2}/.test(it.originallyAvailableAt || '') && it.originallyAvailableAt.slice(0, 10) > today) st = 'upcoming';
+    else if (num(it.leafCount) === 0) st = 'upcoming'; // announced, no episodes yet
+    state.set(n, st);
+  }
+  for (const n of show.owned) if (n >= 1) state.set(n, 'have');
+
+  // Episodes: only inside seasons you already have, and only ones that have aired.
+  const gaps = new Map();
+  if (episodes && show.eps) {
+    for (const ep of episodes) {
+      let n = num(ep.parentIndex);
+      if (n === null) n = seasonOf.get(String(ep.parentRatingKey || '').split('/').pop());
+      const e = num(ep.index), date = String(ep.originallyAvailableAt || '').slice(0, 10);
+      if (n === undefined || n === null || n < 1 || e === null || e < 1 || !show.owned.has(n)) continue;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) continue;
+      const have = show.eps.get(n);
+      if (have && have.size && !have.has(e)) { if (!gaps.has(n)) gaps.set(n, new Set()); gaps.get(n).add(e); }
+    }
+  }
+  show.seasons = [...state].map(([n, st]) => ({n, state: st, gaps: gaps.has(n) ? gaps.get(n).size : 0})).sort((a, b) => a.n - b.n);
+  show.missing = show.seasons.filter(s => s.state === 'missing').map(s => s.n);
+  show.epMissing = [...gaps].map(([n, set]) => ({n, eps: [...set].sort((a, b) => a - b)})).sort((a, b) => a.n - b.n);
+  show.epCount = show.epMissing.reduce((t, x) => t + x.eps.length, 0);
+  show.status = show.missing.length || show.epCount ? 'missing' : 'complete';
+}
+function unknown(show, note) {
+  show.status = 'unknown'; show.note = note; show.missing = []; show.epMissing = []; show.epCount = 0;
+  show.seasons = [...show.owned].filter(n => n >= 1).sort((a, b) => a - b).map(n => ({n, state: 'have'}));
+}
+
+async function scanAll(alive) {
+  const notes = [];
+  const servers = (await plex(PLEXTV + '/api/v2/resources', {'X-Plex-Token': token, includeHttps: 1, includeRelay: 1}))
+    .filter(r => String(r.provides || '').split(',').map(s => s.trim()).includes('server'))
+    .sort((a, b) => (b.owned ? 1 : 0) - (a.owned ? 1 : 0));
+  if (!servers.length) throw new Error('No Plex Media Server is linked to this account.');
+  const list = [];
+  let reached = 0;
+  for (const srv of servers) {
+    progress(`Connecting to ${srv.name}…`);
+    let base;
+    try { base = await pickConnection(srv); } catch (e) { notes.push(`Couldn't reach ${srv.name}: ${e.message}.`); continue; }
+    reached++;
+    const auth = {'X-Plex-Token': srv.accessToken};
+    let sections;
+    try { sections = ((await plex(base + '/library/sections', auth)).MediaContainer.Directory || []).filter(d => d.type === 'show'); }
+    catch (e) { notes.push(`Couldn't list libraries on ${srv.name}: ${e.message}.`); continue; }
+    for (const sec of sections) {
+      if (!alive()) return null;
+      progress(`Reading ${sec.title} on ${srv.name}…`);
+      let byKey;
+      try {
+        const at = `${base}/library/sections/${encodeURIComponent(sec.key)}/all`;
+        const [sh, se] = await Promise.all([plex(at, {...auth, type: 2, includeGuids: 1}), plex(at, {...auth, type: 3})]);
+        byKey = new Map();
+        for (const it of sh.MediaContainer.Metadata || []) {
+          const m = /^plex:\/\/show\/(.+)$/.exec(it.guid || '');
+          const show = {title: it.title || '(untitled)', year: num(it.year) || 0, server: srv.name, library: sec.title, owned: new Set(), plexId: m ? m[1].trim() : '', ext: {}};
+          for (const g of [{id: it.guid}, ...(it.Guid || [])]) {
+            const x = /(imdb|tvdb|thetvdb):\/\/([a-z]*\d+)/i.exec(g.id || '');
+            if (x) show.ext[x[1].toLowerCase().replace('the', '')] = x[2];
+          }
+          show.key = show.plexId || (show.ext.tvdb ? 'tvdb' + show.ext.tvdb : `${srv.name}|${sec.title}|${show.title}|${show.year}`);
+          byKey.set(String(it.ratingKey), show); list.push(show);
+        }
+        for (const s of se.MediaContainer.Metadata || []) {
+          const show = byKey.get(String(s.parentRatingKey)), n = num(s.index);
+          if (show && n !== null) show.owned.add(n);
+        }
+      } catch (e) { notes.push(`Couldn't read library ${sec.title}: ${e.message}.`); continue; }
+      try {
+        const eps = await ownedEpisodes(`${base}/library/sections/${encodeURIComponent(sec.key)}/all`, auth);
+        for (const show of byKey.values()) show.eps = new Map();
+        for (const ep of eps) {
+          const show = byKey.get(String(ep.grandparentRatingKey)), n = num(ep.parentIndex), e = num(ep.index);
+          if (!show || n === null || e === null) continue;
+          if (!show.eps.has(n)) show.eps.set(n, new Set());
+          show.eps.get(n).add(e);
+        }
+      } catch (e) { notes.push(`Couldn't read the episodes of ${sec.title}, so only seasons were checked there (${e.message}).`); }
+    }
+  }
+  if (!reached) throw Object.assign(new Error("Couldn't reach your Plex server. Check that it is running and this computer is online."), {notes});
+
+  const ids = [...new Set(list.filter(s => s.plexId).map(s => s.plexId))], answers = new Map();
+  let done = 0, next = 0, epFailed = 0;
+  progress('Checking seasons…', 0, ids.length);
+  await Promise.all(Array.from({length: 6}, async () => {
+    while (next < ids.length && alive()) {
+      const id = ids[next++];
+      try {
+        const seasons = await providerList(id, 'children');
+        let episodes = null;
+        try { episodes = await providerList(id, 'grandchildren'); } catch (e) { epFailed++; }
+        answers.set(id, {seasons, episodes});
+      } catch (e) { answers.set(id, {err: e}); }
+      if (alive()) progress('Checking seasons…', ++done, ids.length);
+    }
+  }));
+  if (!alive()) return null;
+
+  const d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  let failed = 0, lastErr;
+  for (const s of list) {
+    const a = answers.get(s.plexId);
+    if (!s.plexId) unknown(s, 'Not matched with the current Plex TV agent, so there is nothing to compare against.');
+    else if (a.err) { failed++; lastErr = a.err; unknown(s, a.err.status === 404 ? "Plex's online database has no season list for this show." : 'Lookup failed: ' + a.err.message); }
+    else compare(s, a.seasons, a.episodes, today);
+  }
+  if (ids.length && failed === ids.length) {
+    if (lastErr.status === 401) throw lastErr;
+    throw Object.assign(new Error(`Plex's online show database could not be reached (${lastErr.message}).`), {notes});
+  }
+  if (epFailed) notes.push(`Episodes couldn't be checked for ${epFailed} of ${ids.length} shows; their seasons were still checked.`);
+  list.sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()));
+  return {list, notes};
+}
+
+async function scan() {
+  if (scanning || !token) return;
+  const run = ++scanRun; scanning = true;
+  $('rescan').disabled = true;
+  view('vScan'); progress('Finding your Plex server…');
+  try {
+    const res = await scanAll(() => run === scanRun);
+    if (!res || run !== scanRun) return;
+    shows = res.list; filter = 'missing';
+    $('when').textContent = 'Checked ' + new Date().toLocaleString([], {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+    $('notes').hidden = !res.notes.length; $('notes').textContent = res.notes.join(' ');
+    render(); view('vResults');
+    fillStatuses(run);
+  } catch (e) {
+    if (run !== scanRun) return;
+    if (e.status === 401) { scanning = false; signedOut('Plex no longer accepts the saved sign-in. Please sign in again.'); return; }
+    $('scanErr').textContent = e.status ? `Plex answered with an error (${e.message}).` : (e.name === 'TypeError' || e.name === 'AbortError') ? "Couldn't reach plex.tv. Check your connection and try again." : e.message;
+    $('scanErrNotes').textContent = (e.notes || []).join(' ');
+    view('vError');
+  } finally { if (run === scanRun) { scanning = false; $('rescan').disabled = false; } }
+}
+
+// ---- ended or still airing (TVmaze) --------------------------------------
+function cachedStatus(s) {
+  const c = statusCache[s.key];
+  if (!c) return null;
+  const age = Date.now() - c.t, day = 86400000;
+  return c.s === 'ended' || age < (c.s === 'none' ? 30 : 7) * day ? c.s : null;
+}
+async function tvmazeStatus(s) {
+  const q = s.ext.tvdb ? {thetvdb: s.ext.tvdb} : s.ext.imdb ? {imdb: s.ext.imdb} : null;
+  if (!q) return 'none';
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const r = await fetch(`${TVMAZE}/lookup/shows?${new URLSearchParams(q)}`, {headers: {Accept: 'application/json'}});
+    if (r.status === 429) { await sleep(6000); continue; }
+    if (r.status === 404) return 'none';
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const st = String((await r.json()).status || '');
+    return st === 'Ended' ? 'ended' : st === 'Running' ? 'airing' : 'unsure';
+  }
+  throw new Error('busy');
+}
+async function fillStatuses(run) {
+  const todo = [];
+  for (const s of shows) { s.life = cachedStatus(s); if (!s.life && !todo.some(t => t.key === s.key)) todo.push(s); }
+  render();
+  let done = 0, fails = 0;
+  for (const s of todo) {
+    if (run !== scanRun || fails > 8) break;
+    $('statusProg').textContent = `Checking which shows have ended: ${done} of ${todo.length}.`;
+    try {
+      const life = await tvmazeStatus(s);
+      if (run !== scanRun) return;
+      statusCache[s.key] = {s: life, t: Date.now()};
+      for (const x of shows) if (x.key === s.key) x.life = life;
+      fails = 0;
+      if (++done % 5 === 0 || done === todo.length) { store.set('ms.status', JSON.stringify(statusCache)); render(); }
+    } catch (e) { fails++; done++; }
+    await sleep(TVGAP);
+  }
+  if (run !== scanRun) return;
+  store.set('ms.status', JSON.stringify(statusCache));
+  $('statusProg').textContent = fails > 8 ? "Couldn't reach TVmaze, so ended/airing labels are incomplete." : '';
+  render();
+}
+
+// ---- ignore list ----------------------------------------------------------
+// What a show looks like once your ignored seasons are taken out.
+function eff(s) {
+  const ig = new Set(ignore.seasons[s.key] || []);
+  const missing = s.missing.filter(n => !ig.has(n));
+  const epMissing = s.epMissing.filter(x => !ig.has(x.n));
+  const epCount = epMissing.reduce((t, x) => t + x.eps.length, 0);
+  const status = ignore.shows[s.key] ? 'ignored' : s.status === 'unknown' ? 'unknown' : missing.length || epCount ? 'missing' : 'complete';
+  return {ig, missing, epMissing, epCount, status};
+}
+function saveIgnore() { store.set('ms.ignore', JSON.stringify(ignore)); render(); }
+
+// ---- display ------------------------------------------------------------
+function ranges(ns) { // [3,5,6,7] -> "S3, S5–S7"
+  const out = [];
+  for (let i = 0; i < ns.length; i++) {
+    let j = i;
+    while (j + 1 < ns.length && ns[j + 1] === ns[j] + 1) j++;
+    out.push(j > i ? `S${ns[i]}–S${ns[j]}` : `S${ns[i]}`);
+    i = j;
+  }
+  return out.join(', ');
+}
+function epText(s, cap) { // "S2 E4–E6 · S4 E10"
+  return s.epMissing.map(x => {
+    let parts = ranges(x.eps).replace(/S/g, 'E').split(', ');
+    if (cap && parts.length > cap) parts = parts.slice(0, cap).concat(`and more (${x.eps.length} in all)`);
+    return `S${x.n} ${parts.join(', ')}`;
+  }).join(' · ');
+}
+function view(name) { for (const v of ['vSignedOut', 'vLogin', 'vScan', 'vError', 'vResults']) $(v).hidden = v !== name; }
+
+function render() {
+  const counts = {missing: 0, complete: 0, unknown: 0, ignored: 0};
+  let seasons = 0, eps = 0;
+  const views = shows.map(s => {
+    const e = eff(s);
+    counts[e.status]++;
+    if (e.status === 'missing') { seasons += e.missing.length; eps += e.epCount; }
+    return e;
+  });
+  const active = shows.length - counts.ignored;
+  $('nSeasons').textContent = seasons;
+  $('nEps').textContent = eps;
+  $('nShows').textContent = counts.missing;
+  $('nShowsLbl').textContent = counts.missing === 1 ? 'show with gaps' : 'shows with gaps';
+  $('nTotal').textContent = active;
+  if (filter === 'ignored' && !counts.ignored) filter = 'missing';
+  const tabs = [['missing', 'Missing'], ['complete', 'Complete'], ['unknown', "Couldn't check"], ['all', 'All'], ['ignored', 'Ignored']];
+  $('seg').innerHTML = tabs.filter(t => (t[0] !== 'unknown' || counts.unknown) && (t[0] !== 'ignored' || counts.ignored)).map(([k, label]) =>
+    `<button data-f="${k}" aria-pressed="${filter === k}">${label}<em>${k === 'all' ? active : counts[k]}</em></button>`).join('');
+  const q = $('q').value.trim().toLowerCase(), life = $('statusSel').value;
+  const multi = new Set(shows.map(s => s.server + '/' + s.library)).size > 1;
+  const multiSrv = new Set(shows.map(s => s.server)).size > 1;
+  const lifeTag = {ended: '<span class="tag">Ended</span>', airing: '<span class="tag airing">Airing</span>', unsure: '<span class="tag">Future undecided</span>'};
+
+  $('list').innerHTML = shows.map((s, i) => {
+    const e = views[i];
+    if (!(filter === 'all' ? e.status !== 'ignored' : e.status === filter)) return '';
+    if (q && !s.title.toLowerCase().includes(q)) return '';
+    if (life && s.life !== life) return '';
+    const gap = e.status === 'unknown' ? `<p class="gap ok">${esc(s.note || "Couldn't check")}</p>`
+      : e.missing.length || e.epCount ? (e.missing.length ? `<p class="gap">Missing seasons: ${ranges(e.missing)}</p>` : '') + (e.epCount ? `<p class="gap eps">Missing episodes: ${epText(e, 8)}</p>` : '')
+      : `<p class="gap ok">${e.ig.size ? 'Nothing missing apart from what you ignored' : 'Every released season and episode is on your server'}</p>`;
+    const chips = s.seasons.map(x => {
+      const gappy = x.state === 'missing' || x.gaps;
+      if (gappy && e.ig.has(x.n)) return `<button class="chip ignored" data-i="${i}" data-n="${x.n}" title="Season ${x.n}: ignored. Click to count it again">S${x.n}</button>`;
+      if (x.state === 'missing') return `<button class="chip missing" data-i="${i}" data-n="${x.n}" title="Season ${x.n}: missing. Click to ignore">S${x.n}</button>`;
+      if (x.gaps) return `<button class="chip partial" data-i="${i}" data-n="${x.n}" title="Season ${x.n}: ${x.gaps} episode${x.gaps === 1 ? '' : 's'} missing. Click to ignore">S${x.n}<i>−${x.gaps}</i></button>`;
+      return `<span class="chip ${x.state === 'have' ? '' : x.state}" title="Season ${x.n}: ${x.state === 'have' ? 'on your server' : 'not out yet'}">S${x.n}</span>`;
+    }).join('');
+    const lib = multi ? `<span class="lib">${esc(multiSrv ? s.server + ' · ' + s.library : s.library)}</span>` : '';
+    const act = `<button class="mini" data-show="${i}">${e.status === 'ignored' ? 'Restore show' : 'Ignore show'}</button>`;
+    return `<article class="show"><h3>${esc(s.title)}${s.year ? ` <small>${s.year}</small>` : ''}${lifeTag[s.life] || ''}<span class="acts">${lib}${act}</span></h3>${gap}<div class="chips">${chips}</div></article>`;
+  }).join('') || `<p class="empty">${
+    q || life ? 'No show matches that search or filter.'
+    : !shows.length ? 'No TV shows were found in your libraries.'
+    : filter === 'missing' ? 'Nothing missing. Every show has all of its released seasons and episodes.'
+    : 'No shows here.'}</p>`;
+}
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 1800);
+}
+$('login').addEventListener('click', login);
+$('cancel').addEventListener('click', () => { loginRun++; signedOut(); });
+$('logout').addEventListener('click', () => signedOut());
+$('rescan').addEventListener('click', scan);
+$('retry').addEventListener('click', scan);
+$('seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; render(); } });
+$('q').addEventListener('input', render);
+$('statusSel').addEventListener('change', render);
+$('list').addEventListener('click', e => {
+  const chip = e.target.closest('button.chip'), showBtn = e.target.closest('button[data-show]');
+  if (chip) {
+    const s = shows[+chip.dataset.i], n = +chip.dataset.n, cur = new Set(ignore.seasons[s.key] || []);
+    cur.has(n) ? cur.delete(n) : cur.add(n);
+    if (cur.size) ignore.seasons[s.key] = [...cur].sort((a, b) => a - b); else delete ignore.seasons[s.key];
+    saveIgnore();
+  } else if (showBtn) {
+    const s = shows[+showBtn.dataset.show];
+    if (ignore.shows[s.key]) delete ignore.shows[s.key]; else ignore.shows[s.key] = s.title;
+    saveIgnore();
+  }
+});
+$('copy').addEventListener('click', async () => {
+  const lines = shows.map(s => [s, eff(s)]).filter(([s, e]) => e.status === 'missing').map(([s, e]) =>
+    `${s.title}${s.year ? ' (' + s.year + ')' : ''}: ${[e.missing.length ? 'seasons ' + ranges(e.missing) : '', e.epCount ? 'episodes ' + epText(e) : ''].filter(Boolean).join('; ')}`);
+  try { await navigator.clipboard.writeText(lines.join('\n')); toast(lines.length ? `Copied ${lines.length} shows` : 'Nothing missing to copy'); }
+  catch (e) { toast("Couldn't copy"); }
+});
+if (token) start(); else view('vSignedOut');
+</script>
+</body>
+</html>
