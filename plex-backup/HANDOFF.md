@@ -100,6 +100,6 @@ Ideas not started: Browse via a native Windows folder dialog, a silent (no conso
 
 ## 7. Where things are
 
-- **GitHub:** public repo https://github.com/iyenice/plex-utilities, branch `plex-utilities` (default), folder `plex-backup/`, tag `plex-backup-v1.0.0`. Missing Seasons is in `missing-seasons/`. New Plex tools go in the same repo, one folder each.
+- **GitHub:** public repo https://github.com/iyenice/plex-utilities, branch `plex-utilities` (default), folder `plex-backup/`. (A version tag and GitHub release could not be created from the cloud session; add them on github.com if wanted.) Missing Seasons is in `missing-seasons/`. New Plex tools go in the same repo, one folder each.
 - Build the exe from source (section 4); built exes are not committed.
 - Full feature list, backup layout, known limits and release notes: `plex-backup/README.md`.
