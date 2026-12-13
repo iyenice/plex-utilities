@@ -24,7 +24,7 @@ import (
 	"unicode/utf16"
 )
 
-const appVersion = "1.0.0"
+const appVersion = "1.0.1"
 
 const (
 	regSubKey = `Software\Plex, Inc.\Plex Media Server`
@@ -170,18 +170,33 @@ func findPlexFile(hint, name string) string {
 	return ""
 }
 
-func stopPlex() {
+// stopPlex asks Plex to close, forces it after 10 s, and fails if it is still
+// running after that (for example when a Windows service restarts it).
+func stopPlex() error {
 	fmt.Println("Stopping Plex...")
-	for _, n := range plexProcNames {
-		command("taskkill", "/F", "/IM", n).Run() // fails if not running; harmless
+	waitStopped := func(polls int) bool {
+		for i := 0; i < polls; i++ {
+			time.Sleep(stopPoll)
+			if r, _ := runningPlexFn(); !r {
+				return true
+			}
+		}
+		return false
 	}
-	for i := 0; i < 15; i++ {
-		time.Sleep(stopPoll)
-		if r, _ := runningPlexFn(); !r {
-			break
+	command("taskkill", "/IM", plexProcNames[0]).Run() // polite close: Plex finishes its writes
+	if !waitStopped(10) {
+		for _, n := range plexProcNames {
+			command("taskkill", "/F", "/IM", n).Run() // fails if not running; harmless
+		}
+		if !waitStopped(15) {
+			return errors.New("Plex did not close, so nothing was copied. If Plex runs as a Windows service, stop the service and try again")
 		}
 	}
+	for _, n := range plexProcNames[1:] { // helpers (transcoder, scanner) that outlived the server
+		command("taskkill", "/F", "/IM", n).Run()
+	}
 	time.Sleep(2 * stopPoll)
+	return nil
 }
 
 func startPlex(exe string) {
@@ -836,7 +851,9 @@ func doBackup(o options) error {
 		plexExe = findPlexFile("", "Plex Media Server.exe")
 	}
 	if wasRunning {
-		stopPlex()
+		if err := stopPlex(); err != nil {
+			return err
+		}
 		if !o.noRestart {
 			defer startPlex(plexExe)
 		}
@@ -1112,7 +1129,18 @@ func doRestore(o options) error {
 	}
 
 	if wasRunning {
-		stopPlex()
+		if err := stopPlex(); err != nil {
+			return err
+		}
+	}
+
+	// Keep today's library before overwriting it, so a wrong restore can be undone.
+	if cur := dbDirOf(plexDataDir()); exists(filepath.Join(cur, dbBaseNames[0])) {
+		zp, err := createDBVersionNamed(cur, filepath.Join(o.dest, "Versions"), "PlexDB_"+nowFn().Format("2006-01-02_150405")+"_before-restore.zip")
+		if err != nil {
+			return fmt.Errorf("could not save the current library before restoring, so nothing was changed: %v", err)
+		}
+		fmt.Println("Current library saved as:", zp)
 	}
 
 	if len(regs) > 0 {
@@ -1369,87 +1397,12 @@ func run(cmd string, o options) error {
 	return fmt.Errorf("unknown command: %s", cmd)
 }
 
-func onOff(b bool) string {
-	if b {
-		return "ON"
-	}
-	return "off"
-}
-
-func menu() {
-	o := options{dest: defaultDest(), keep: 8}
-	for {
-		fmt.Println()
-		fmt.Println("======= PLEX BACKUP v" + appVersion + " =======")
-		fmt.Println(" Backup folder:", o.dest)
-		fmt.Println("-----------------------------------")
-		fmt.Println(" 1) Back up now")
-		fmt.Println(" 2) Schedule weekly backup")
-		fmt.Println(" 3) Remove weekly backup")
-		fmt.Println(" 4) Check drive match")
-		fmt.Println(" 5) Fix drive letters (run as administrator)")
-		fmt.Println(" 6) Restore")
-		fmt.Println(" 7) Change backup folder")
-		fmt.Printf(" 8) Include logs and crash reports: %s\n", onOff(o.logs))
-		fmt.Printf(" 9) Include Cache folder: %s\n", onOff(o.cache))
-		fmt.Println(" T) Self-test (changes nothing)")
-		fmt.Println(" 0) Exit")
-		var err error
-		switch strings.ToLower(ask("Choice", "")) {
-		case "1":
-			err = run("backup", o)
-		case "2":
-			o.day = ask("Day (1=Mon 2=Tue 3=Wed 4=Thu 5=Fri 6=Sat 7=Sun)", "7")
-			o.at = ask("Time (24h)", "04:00")
-			err = run("schedule", o)
-		case "3":
-			err = run("unschedule", o)
-		case "4":
-			err = run("check", o)
-		case "5":
-			err = run("fix", o)
-		case "6":
-			r := o
-			if vs := listVersions(o.dest); len(vs) > 0 {
-				fmt.Println("Database versions:")
-				fmt.Println("  0) Latest backup (recommended)")
-				for i, v := range vs {
-					fmt.Printf("  %d) %s\n", i+1, filepath.Base(v))
-				}
-				var n int
-				fmt.Sscanf(ask("Which version", "0"), "%d", &n)
-				if n >= 1 && n <= len(vs) {
-					r.version = vs[n-1]
-				}
-			}
-			err = run("restore", r)
-		case "7":
-			o.dest = ask("Backup folder", o.dest)
-		case "8":
-			o.logs = !o.logs
-		case "9":
-			o.cache = !o.cache
-		case "t":
-			err = run("selftest", o)
-		case "0", "q":
-			return
-		}
-		if err != nil {
-			fmt.Println("\nERROR:", err)
-		}
-	}
-}
-
 func main() {
 	if len(os.Args) < 2 {
 		runGUI()
 		return
 	}
 	cmd := strings.ToLower(os.Args[1])
-	if cmd == "menu" {
-		menu()
-		return
-	}
 	if cmd == "version" || cmd == "-v" || cmd == "--version" {
 		fmt.Println("Plex Backup v" + appVersion)
 		return
@@ -1458,7 +1411,6 @@ func main() {
 		fmt.Println("Plex Backup v" + appVersion)
 		fmt.Println(`Usage:
   PlexBackup.exe                         open the window
-  PlexBackup.exe menu                    text menu in the console
   PlexBackup.exe backup     [-dest DIR] [-keep 8] [-logs] [-cache] [-norestart] [-notify]
   PlexBackup.exe schedule   [-dest DIR] [-day 7] [-time 04:00] [-keep 8] [-logs] [-cache]
   PlexBackup.exe unschedule

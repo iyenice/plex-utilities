@@ -19,7 +19,8 @@ It is **one self-contained HTML file**, `Missing Seasons.html`, opened straight 
 - **v0 (exe, abandoned):** a Go app that ran a local web server on 127.0.0.1 and opened the UI in an Edge/Chrome `--app` window. Ilker couldn't download the .exe from the chat, and he then asked for "just an html app".
 - **v1 (HTML):** a single-file rewrite with the same features, all calls made from the browser.
 - **v1.1:** missing episodes added.
-- **v1.2:** ignore list and ended/airing labels added. **This is the current version.**
+- **v1.2:** ignore list and ended/airing labels added.
+- **v1.2.1** (14 Dec 2026): the Plex sign-in is kept per browser tab (sessionStorage) instead of shared localStorage, and a test file was added. **This is the current version.**
 
 ---
 
@@ -42,7 +43,7 @@ It is **one self-contained HTML file**, `Missing Seasons.html`, opened straight 
 - **Sign in:**
   - "Sign in with Plex" opens a plex.tv tab, and the page polls until he finishes there.
   - The page never sees the password.
-  - The token is remembered in browser storage, so reopening goes straight to a scan.
+  - The token is kept for the browser tab, so reloading goes straight to a scan; a new tab asks to sign in again (one click when already signed in on plex.tv).
   - "Sign out" clears it.
 - **Scan:**
   - Finds all servers on the account, owned ones first.
@@ -125,12 +126,12 @@ All calls are made with `fetch` from the page. Plex parameters (`X-Plex-Product`
   - `airing` / `unsure` for 7 days;
   - no match for 30 days.
 
-**Browser storage keys** (localStorage, with an in-memory fallback)
+**Browser storage keys** (localStorage, except `ms.token`; in-memory fallback)
 
 | Key | Holds |
 |---|---|
 | `ms.clientId` | random `missing-seasons-<hex>` identifier sent to Plex |
-| `ms.token` | Plex account token |
+| `ms.token` | Plex account token, in **sessionStorage** (this tab only). Every page opened from disk shares one localStorage in Chrome/Edge, so a token there could be read by any other local HTML file. Older copies in localStorage are deleted on load. Cost: one "Sign in with Plex" click per new tab. |
 | `ms.user` | display name |
 | `ms.ignore` | `{shows: {key: title}, seasons: {key: [n,…]}}` |
 | `ms.status` | `{key: {s: 'ended'|'airing'|'unsure'|'none', t: ms}}` |
@@ -192,7 +193,8 @@ Ignores and status therefore survive rescans. **They are per browser**: they don
   - reload persistence, restore and un-ignore;
   - no page errors.
 - **Expected numbers on the fake library:** 35 seasons missing and 5 episodes missing before any ignores.
-- **Where the test code is:** `mock_test.go` and the Go v0 files lived only in the old cloud workspace. They are **not** in the Project. The `Missing-Seasons-source.zip` in Downloads holds an older copy (v0 Go app plus a seasons-only mock). Rebuild a fake if needed; the list above is the spec.
+- **Tests in the repo:** `missing-seasons/test/compare.test.mjs` covers the comparison rules (specials, future and announced seasons, aired-only episode gaps, parent-key fallback), the range text and the tab-only sign-in. Run `node --test missing-seasons/test/compare.test.mjs` (Node 18+, no packages).
+- **Where the old fake-Plex test code is:** `mock_test.go` and the Go v0 files lived only in the old cloud workspace. They are **not** in the Project. The `Missing-Seasons-source.zip` in Downloads holds an older copy (v0 Go app plus a seasons-only mock). Rebuild a fake if needed; the list above is the spec.
 
 ---
 

@@ -65,7 +65,8 @@ esac
 
 const fakeTaskkill = `#!/bin/sh
 echo "$@" >> "$FAKE_STATE/taskkill.log"
-touch "$FAKE_STATE/killed"
+# a polite close (no /F) only works when Plex is not ignoring it
+if [ "$1" = "/F" ] || [ -z "$FAKE_IGNORE_POLITE" ]; then touch "$FAKE_STATE/killed"; fi
 `
 
 const fakeSchtasks = `#!/bin/sh
@@ -102,6 +103,7 @@ type fakeWin struct {
 	plexExe  string
 	free     uint64
 	running  bool
+	stuck    bool // Plex never stops (e.g. a service restarts it)
 	alerts   []string
 	fakeTime time.Time
 }
@@ -176,7 +178,7 @@ func newFakeWin(t *testing.T) *fakeWin {
 	regKeyExistsFn = func() bool { return true }
 	regStringFn = func(string) string { return "" }
 	runningPlexFn = func() (bool, string) {
-		if !f.running || exists(filepath.Join(f.state, "killed")) {
+		if !f.running || (!f.stuck && exists(filepath.Join(f.state, "killed"))) {
 			return false, ""
 		}
 		return true, f.plexExe
@@ -345,6 +347,15 @@ func TestE2EBackupChangeRestoreCycle(t *testing.T) {
 	}
 	if imp := read(filepath.Join(f.state, "imported.reg")); !strings.Contains(imp, "OldServer") {
 		t.Fatalf("registry import used the wrong file: %s", imp)
+	}
+	// the library that was there before the restore is kept as a version
+	safety := filepath.Join(f.dest, "Versions", "PlexDB_2026-12-13_040000_before-restore.zip")
+	undo := t.TempDir()
+	if err := extractDBVersion(safety, undo); err != nil || read(filepath.Join(undo, libDB)) != "fresh empty library" {
+		t.Fatalf("before-restore copy: %v %s", err, read(filepath.Join(undo, libDB)))
+	}
+	if log := read(filepath.Join(f.state, "taskkill.log")); !strings.HasPrefix(log, "/IM Plex Media Server.exe\n") {
+		t.Fatalf("Plex must first be asked to close politely:\n%s", log)
 	}
 
 	// ---- roll the database back to the first version ----
@@ -658,5 +669,51 @@ func TestE2EWindowDrivesARealBackup(t *testing.T) {
 	h := s["history"].([]any)
 	if len(h) != 1 || h[0].(map[string]any)["ok"] != true || s["hasBackup"] != true || s["incomplete"] != false || len(s["versions"].([]any)) != 1 {
 		t.Fatalf("status after backup: %v", s)
+	}
+}
+
+func TestE2EPlexThatWillNotStop(t *testing.T) {
+	f := newFakeWin(t)
+	f.stuck = true
+	if err := run("backup", f.opts()); err == nil || !strings.Contains(err.Error(), "did not close") {
+		t.Fatalf("%v", err)
+	}
+	if exists(filepath.Join(f.dest, "Data")) && len(tree(filepath.Join(f.dest, "Data"))) > 0 {
+		t.Fatal("nothing may be copied while Plex is still running")
+	}
+	if listVersions(f.dest) != nil || exists(filepath.Join(f.dest, lockFile)) || exists(filepath.Join(f.state, "plex-started")) {
+		t.Fatal("no version, no leftover lock, and no second Plex start")
+	}
+	if !strings.Contains(read(filepath.Join(f.state, "taskkill.log")), "/F /IM Plex Media Server.exe") {
+		t.Fatal("a force close must be tried before giving up")
+	}
+
+	// a restore stops before touching anything
+	f.stuck = false
+	if err := run("backup", f.opts()); err != nil {
+		t.Fatal(err)
+	}
+	f.plexStarted()
+	f.stuck = true
+	before := tree(f.dataDir)
+	o := f.opts()
+	o.yes = true
+	if err := run("restore", o); err == nil || !strings.Contains(err.Error(), "did not close") {
+		t.Fatalf("%v", err)
+	}
+	if strings.Join(tree(f.dataDir), "\n") != strings.Join(before, "\n") || exists(filepath.Join(f.state, "imported.reg")) {
+		t.Fatal("a restore that cannot stop Plex must change nothing")
+	}
+}
+
+func TestE2EPoliteCloseIgnoredThenForced(t *testing.T) {
+	f := newFakeWin(t)
+	t.Setenv("FAKE_IGNORE_POLITE", "1")
+	if err := run("backup", f.opts()); err != nil {
+		t.Fatal(err)
+	}
+	log := read(filepath.Join(f.state, "taskkill.log"))
+	if !strings.HasPrefix(log, "/IM Plex Media Server.exe\n/F /IM Plex Media Server.exe") {
+		t.Fatalf("expected a polite close, then a forced one:\n%s", log)
 	}
 }

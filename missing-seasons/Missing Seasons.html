@@ -180,12 +180,20 @@ const store = {
   set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch (e) {} },
   del(k) { delete mem[k]; try { localStorage.removeItem(k); } catch (e) {} },
 };
+// The Plex sign-in lives only in this tab: every page opened from disk shares one
+// localStorage, so another local HTML file could read a token kept there.
+const tab = {
+  get(k) { try { return sessionStorage.getItem(k); } catch (e) { return mem['tab.' + k] || null; } },
+  set(k, v) { mem['tab.' + k] = v; try { sessionStorage.setItem(k, v); } catch (e) {} },
+  del(k) { delete mem['tab.' + k]; try { sessionStorage.removeItem(k); } catch (e) {} },
+};
+store.del('ms.token'); // remove a sign-in that older versions kept in shared storage
 let clientId = store.get('ms.clientId');
 if (!clientId) {
   clientId = 'missing-seasons-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
   store.set('ms.clientId', clientId);
 }
-let token = store.get('ms.token'), user = store.get('ms.user') || '';
+let token = tab.get('ms.token'), user = store.get('ms.user') || '';
 let shows = [], filter = 'missing', loginRun = 0, scanRun = 0, scanning = false;
 const loadJSON = (k, d) => { try { return JSON.parse(store.get(k)) || d; } catch (e) { return d; } };
 let ignore = loadJSON('ms.ignore', {shows: {}, seasons: {}});   // what you chose not to count
@@ -235,7 +243,7 @@ async function login() {
     try { got = await plex(`${PLEXTV}/api/v2/pins/${pin.id}`, {code: pin.code}); }
     catch (e) { if (e.status === 404) break; continue; }
     if (got.authToken) {
-      token = got.authToken; store.set('ms.token', token);
+      token = got.authToken; tab.set('ms.token', token);
       loginRun++;
       start();
       return;
@@ -247,7 +255,7 @@ async function login() {
 function signedOut(msg) {
   scanRun++; scanning = false;
   token = null; user = ''; shows = [];
-  store.del('ms.token'); store.del('ms.user');
+  tab.del('ms.token'); store.del('ms.user');
   $('who').hidden = true;
   $('loginErr').hidden = !msg; $('loginErr').textContent = msg || '';
   view('vSignedOut');

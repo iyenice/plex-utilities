@@ -232,6 +232,9 @@ func openWindow(url string) error {
 		edge := filepath.Join(base, "Microsoft", "Edge", "Application", "msedge.exe")
 		if exists(edge) {
 			profile := filepath.Join(os.TempDir(), "PlexBackupUI")
+			if self, err := os.Executable(); err == nil {
+				profile = filepath.Join(filepath.Dir(self), "PlexBackupUI") // portable: beside the exe
+			}
 			return exec.Command(edge, "--app="+url, "--window-size=940,780",
 				"--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check",
 				// a clean window: no extensions (they open their own sign-in or welcome tabs

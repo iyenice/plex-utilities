@@ -1,9 +1,9 @@
-# Plex Backup v1.0.0
+# Plex Backup v1.0.1
 
 Portable backup and migration tool for Plex Media Server on Windows.
 One file (`PlexBackup.exe`), no installation, no dependencies.
 
-> Tested with 54 automated tests (full backup and restore cycles with simulated
+> Tested with 56 automated tests (full backup and restore cycles with simulated
 > Windows tools, fuzzing, race detection) and browser click-throughs of the window.
 > First releases on real hardware deserve care: run the self-test first, and try
 > restore and the drive-letter fix where losing the Plex setup does not matter.
@@ -43,6 +43,8 @@ One file (`PlexBackup.exe`), no installation, no dependencies.
 
 ### Restore
 - Restores the registry and the data folder, then starts Plex.
+- Saves the library that was there before as `Versions\PlexDB_<date>_before-restore.zip`,
+  so a wrong restore can be undone by restoring that version.
 - Can roll the database back to any saved version.
 - Runs the drive check first; if there are problems it asks before touching anything.
 - Warns if the installed Plex is older than the version the backup came from.
@@ -71,29 +73,10 @@ port, protected by a one-time key) and shown as an app window through Microsoft
 Edge; if Edge is missing it opens in the default browser. Settings are saved as
 `PlexBackup.json` next to the exe. The exe exits shortly after the window closes.
 
-## Text menu
-
-`PlexBackup.exe menu` opens the earlier console menu:
-
-| Key | Action |
-|-----|--------|
-| 1 | Back up now |
-| 2 | Schedule weekly backup |
-| 3 | Remove weekly backup |
-| 4 | Check drive match |
-| 5 | Fix drive letters (run as administrator) |
-| 6 | Restore |
-| 7 | Change backup folder |
-| 8 | Include logs and crash reports (toggle) |
-| 9 | Include Cache folder (toggle) |
-| T | Self-test (changes nothing) |
-| 0 | Exit |
-
 ## Command line
 
 ```
 PlexBackup.exe                                   (opens the window)
-PlexBackup.exe menu
 PlexBackup.exe backup     [-dest DIR] [-keep 8] [-logs] [-cache] [-norestart] [-notify]
 PlexBackup.exe schedule   [-dest DIR] [-day 7] [-time 04:00] [-keep 8] [-logs] [-cache]
 PlexBackup.exe unschedule
@@ -143,11 +126,13 @@ Shut down Plex on the old machine afterwards: two servers with the same identity
   the result stays in `backup-history.log`. If the task never runs (for example
   nobody is signed in), there is no alert.
 - Plex is stopped during a backup; anything playing, recording or scanning is interrupted.
+  Plex is asked to close first and forced after 10 seconds. If it still runs (for example
+  as a Windows service that restarts it), the backup or restore stops and copies nothing.
 - The mirror in `Data\` is a single copy. Only the database and registry are versioned.
 - The `.reg` files contain the Plex account token; do not share the backup folder.
 - The exe is unsigned; Windows SmartScreen may warn on first run.
-- The window uses its own small Microsoft Edge profile in the temp folder
-  (`%TEMP%\PlexBackupUI`). It can be deleted at any time.
+- The window uses its own small Microsoft Edge profile in a `PlexBackupUI` folder next
+  to the exe (portable). It can be deleted at any time.
 - The registry is restored before the files. If the file copy then fails, run the
   restore again; the settings are already in place.
 - If a backup is cut off by a power loss, `backup.lock` stays for up to 12 hours and
@@ -175,6 +160,16 @@ Worth doing once on each PC, in this order:
    run the exe as administrator, Fix puts it back.
 
 ## Release notes
+
+### 1.0.1 (2026-12-14)
+- Backup and restore stop with a clear message if Plex does not close, instead of
+  copying while Plex is still running.
+- Plex is asked to close normally first and only forced after 10 seconds.
+- Restore first saves the current library as a `_before-restore` database version.
+- The window's browser profile now sits next to the exe (portable) instead of the
+  temp folder.
+- The text menu (`PlexBackup.exe menu`) is removed; the window and the command line
+  cover everything it did.
 
 ### 1.0.0 (2026-12-12)
 First release.

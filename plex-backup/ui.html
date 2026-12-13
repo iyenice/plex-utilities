@@ -205,7 +205,7 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
     else { text('nextV', 'Not scheduled'); text('nextS', 'Set a weekly backup in Settings.'); }
     var v = s.versions || [];
     text('dbV', v.length + (v.length === 1 ? ' version' : ' versions'));
-    text('dbS', v.length ? 'Newest: ' + niceDate(v[0].replace('PlexDB_', '').replace(/_(\d\d)(\d\d)\d\d\.zip$/, ' $1:$2')) : 'Created with each backup.');
+    text('dbS', v.length ? 'Newest: ' + niceDate(v[0].replace('PlexDB_', '').replace(/_(\d\d)(\d\d)\d\d(_before-restore)?\.zip$/, ' $1:$2')) + (/_before-restore\.zip$/.test(v[0]) ? ' (before restore)' : '') : 'Created with each backup.');
     var tb = $('hist'); tb.textContent = '';
     if (!h.length) {
       var tr0 = tb.insertRow(), td0 = tr0.insertCell(); td0.colSpan = 3; td0.style.color = 'var(--mute)'; td0.textContent = 'No backups have run yet.';
