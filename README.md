@@ -8,6 +8,11 @@ and stands on its own.
 | [Plex Backup](plex-backup/) | Backs up and restores a Plex Media Server on Windows: settings, library database (versioned), posters and metadata. Weekly schedule, drive-letter check for moving to a new PC. | Portable Windows exe (Go) | 1.0.1 |
 | [Missing Seasons](missing-seasons/) | Signs in with Plex and lists which seasons and episodes are missing from your TV shows, with an ignore list and ended/airing labels. | Single HTML file, opened from disk | 1.2.1 |
 
+## Downloads
+
+Ready-to-use files are on the [Releases page](https://github.com/iyenice/plex-utilities/releases):
+`PlexBackup-1.0.1.zip` (Plex Backup) and `Missing.Seasons.html` (Missing Seasons).
+
 ## Building Plex Backup
 
 Go 1.24 or newer, standard library only:
@@ -29,7 +34,7 @@ Tests (Node 18 or newer, no packages): `node --test missing-seasons/test/compare
 
 ## Notes
 
-- Built exes are not committed; build them from source.
+- Built exes are not committed to the code; they are attached to releases.
 - Each tool has a `HANDOFF.md` with design decisions, test notes and next steps.
 - Nothing here contains account tokens or server addresses. Keep your own Plex Backup
   folders private: their `.reg` files hold your Plex account token.

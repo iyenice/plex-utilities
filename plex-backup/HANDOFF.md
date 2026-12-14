@@ -100,8 +100,8 @@ Ideas not started: Browse via a native Windows folder dialog, a silent (no conso
 
 ## 7. Where things are
 
-- **GitHub:** public repo https://github.com/iyenice/plex-utilities, branch `plex-utilities` (default), folder `plex-backup/`. (A version tag and GitHub release could not be created from the cloud session; add them on github.com if wanted.) Missing Seasons is in `missing-seasons/`. New Plex tools go in the same repo, one folder each.
-- Build the exe from source (section 4); built exes are not committed.
+- **GitHub:** public repo https://github.com/iyenice/plex-utilities, branch `plex-utilities` (default), folder `plex-backup/`. Releases (14 Dec 2026): `plex-backup-v1.0.1` with `PlexBackup-1.0.1.zip` (exe SHA-256 `bd00da09…64e7fe`) and `missing-seasons-v1.2.1` with `Missing.Seasons.html`, both on commit `053340d`. The cloud session cannot create releases or push tags through the API, so they were made in the github.com release form in the built-in browser on ilker-p15: files were pushed to a temporary `release-assets` branch, attached from there, and the branch was deleted afterwards. Missing Seasons is in `missing-seasons/`. New Plex tools go in the same repo, one folder each.
+- Build the exe from source (section 4); built exes are not committed to the branch, only attached to releases.
 - Full feature list, backup layout, known limits and release notes: `plex-backup/README.md`.
 
 ---
