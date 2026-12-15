@@ -16,11 +16,7 @@ It is **one self-contained HTML file**, `Missing Seasons.html`, opened straight 
 - **Superseded:** `Missing-Seasons.exe` (and `Missing-Seasons-source.zip`, `Missing-Seasons.zip`) are also in Downloads. See §7.
 
 **Version history**
-- **v0 (exe, abandoned):** a Go app that ran a local web server on 127.0.0.1 and opened the UI in an Edge/Chrome `--app` window. Ilker couldn't download the .exe from the chat, and he then asked for "just an html app".
-- **v1 (HTML):** a single-file rewrite with the same features, all calls made from the browser.
-- **v1.1:** missing episodes added.
-- **v1.2:** ignore list and ended/airing labels added.
-- **v1.2.1** (14 Dec 2026): the Plex sign-in is kept per browser tab (sessionStorage) instead of shared localStorage, and a test file was added. **This is the current version.**
+- **1.0.0** (15 Dec 2026): first public release, renumbered at Ilker's request. Earlier working versions (an abandoned Go exe, then the HTML app with missing episodes, ignore list, ended/airing labels and tab-only sign-in) are not listed separately. **This is the current version.**
 
 ---
 

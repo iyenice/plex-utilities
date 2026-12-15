@@ -1,9 +1,9 @@
-# Plex Backup v1.0.2-rc1
+# Plex Backup v1.0.0
 
 Portable backup and migration tool for Plex Media Server on Windows.
 One file (`PlexBackup.exe`), no installation, no dependencies.
 
-> Release candidate. 76 automated tests pass (full backup, restore and rollback
+> 76 automated tests pass (full backup, restore and rollback
 > cycles with simulated Windows tools, fault injection, fuzzing, race detection) plus
 > browser click-throughs of the window. **It has not yet run on Windows or against a
 > real Plex Media Server.** See "Qualification status" below.
@@ -186,8 +186,8 @@ Shut down Plex on the old machine afterwards: two servers with the same identity
 ## Performance
 
 Measured on a 621 MB SQLite database (cloud test machine): building the zipped
-database version takes about 13 to 14 s and reading it back about 4.5 s. Since 1.0.2
-both happen after Plex has been started again, so Plex's downtime no longer includes
+database version takes about 13 to 14 s and reading it back about 4.5 s. Both
+happen after Plex has been started again, so Plex's downtime no longer includes
 them. Real Windows timings are not yet measured.
 
 ## First-run checklist
@@ -216,50 +216,5 @@ Plex, not on your everyday Plex.
 
 ## Release notes
 
-### 1.0.2-rc1 (2026-12-15, not released)
-From a full engineering audit.
-
-Safety (data loss):
-- A wrong backup folder can no longer delete files: overlapping folders (also via
-  links) and folders with a foreign `Data` subfolder are refused.
-- Restore keeps the whole current installation (folder renamed, settings exported)
-  and rolls back automatically if any step fails. 1.0.1 kept only the database.
-- Restore replaces the Plex registry key exactly instead of merging, and refuses a
-  `.reg` file that touches anything outside the Plex key.
-- Restore takes the database from a verified database version, not from the mirror,
-  which may be half-updated after an interrupted backup.
-- Old database versions are removed only after a new one reads back correctly and
-  the whole backup has succeeded.
-
-Correctness:
-- Backups whose integrity check could not run are shown as "not verified" instead of
-  plain "completed"; both databases are checked, not only the main one.
-- `backup-manifest.json` records each complete backup.
-- Refuses Plex running under another account, as a service, or elevated; refuses to
-  back up without Plex's registry settings.
-- Detects Plex starting again during the copy.
-- Restore starts Plex afterwards only if it was running before.
-- A lock left by a crashed run is cleared as soon as that process is gone.
-- Drive letter fix asks first, never touches the system drive, refuses ambiguous
-  (cloned) serial numbers and checks the result.
-
-Other:
-- Plex downtime during a backup is shorter: the database zip is built after Plex is
-  back up (about 14 s less per 600 MB of database).
-- Scheduled backups run without a console window; the window warns when the weekly
-  task points to another copy of the exe.
-- Window: stricter local-server checks (Host header, content security policy).
-- The exe folder must be writable; otherwise the window says so instead of failing.
-
-### 1.0.1 (2026-12-14)
-- Backup and restore stop with a clear message if Plex does not close, instead of
-  copying while Plex is still running.
-- Plex is asked to close normally first and only forced after 10 seconds.
-- Restore first saves the current library as a `_before-restore` database version.
-- The window's browser profile now sits next to the exe (portable) instead of the
-  temp folder.
-- The text menu (`PlexBackup.exe menu`) is removed; the window and the command line
-  cover everything it did.
-
-### 1.0.0 (2026-12-12)
+### 1.0.0 (2026-12-15)
 First release.

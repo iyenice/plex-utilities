@@ -1,6 +1,6 @@
 # Plex Backup: handoff pack
 
-Last updated 15 Dec 2026. Published release: **v1.0.1** (14 Dec 2026, commit `053340d`). Candidate in progress: **v1.0.2-rc1** on local branch `audit-1.0.2` (not pushed, not released; see section 9). 1.0.0 was released 12 Dec 2026; earlier version history was dropped at Ilker's request. 1.0.1 applies the fixes from a Ponytail audit (see section 8). This note has what is needed to pick the project up in a new chat.
+Last updated 15 Dec 2026. Current release: **v1.0.0** (15 Dec 2026). At Ilker's request all earlier numbers (1.0.0 of 12 Dec, 1.0.1, and the 1.0.2-rc1 audit candidate) were folded into this single first release; the audit fixes in section 9 are part of it. It was released before any Windows qualification, at his call. 1.0.0 was released 12 Dec 2026; earlier version history was dropped at Ilker's request. 1.0.1 applies the fixes from a Ponytail audit (see section 8). This note has what is needed to pick the project up in a new chat.
 
 ---
 
@@ -90,7 +90,7 @@ Not possible in the cloud sandbox: running the exe. Wine crashes on start there,
 
 1. Get approval for Windows qualification. Nothing of Plex Backup has run on Windows yet. Non-destructive first: `PlexBackup.exe selftest` on ilker-p15 (reads the real Plex, changes nothing). Destructive steps (restore, drive-letter change, real backup+restore cycle) only on a disposable Windows VM or spare PC with a test Plex, never on his production Plex.
 2. Work through the README "First-run checklist" and "Qualification status" table; fix what fails.
-3. Push `audit-1.0.2` (after approval), then release 1.0.2 with the zip attached via the github.com release form (see section 7 for how).
+3. Fix what Windows qualification finds and ship it as 1.0.1.
 
 Ideas not started: cancel button for a running task, native Windows folder dialog, swapping two drive letters automatically.
 
@@ -118,9 +118,9 @@ Ilker asked for the Ponytail ruleset ("lazy senior dev", github.com/DietrichGebe
 
 ---
 
-## 9. Engineering audit, 1.0.2-rc1 (15 Dec 2026)
+## 9. Engineering audit (15 Dec 2026, released as 1.0.0)
 
-Ilker asked for a full audit (backup integrity, restore safety, SQLite, robocopy, registry, drive letters, scheduling, security, portability, performance), Ponytail style, no history rewrite, no publishing. Work is on local branch `audit-1.0.2` on top of `656c947` (checkpoint tag `baseline-1.0.1-docs`).
+Ilker asked for a full audit (backup integrity, restore safety, SQLite, robocopy, registry, drive letters, scheduling, security, portability, performance), Ponytail style, no history rewrite, no publishing. Developed on top of `656c947`, then released as 1.0.0 on the `plex-utilities` branch.
 
 Confirmed defects fixed (severity, root cause):
 - P0 Wrong backup folder could delete files: `/MIR` into `<dest>\Data` even if that folder was the user's own. Now refused unless the folder is a Plex Backup (or `Data` is empty); overlap with the Plex folder is checked both ways with links resolved.

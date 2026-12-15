@@ -26,7 +26,7 @@ import (
 	"unicode/utf16"
 )
 
-const appVersion = "1.0.2-rc1"
+const appVersion = "1.0.0"
 
 const (
 	regSubKey = `Software\Plex, Inc.\Plex Media Server`
@@ -482,8 +482,8 @@ func verifyZip(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// newestVersion is the newest regular backup version (not a 1.0.1-style
-// before-restore copy), or "".
+// newestVersion is the newest regular backup version (not a before-restore
+// copy made by an early build), or "".
 func newestVersion(dest string) string {
 	v := listVersions(dest)
 	for i := len(v) - 1; i >= 0; i-- {
