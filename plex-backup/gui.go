@@ -6,11 +6,13 @@ package main
 import (
 	"bufio"
 	"crypto/rand"
+	"crypto/subtle"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -85,9 +87,10 @@ func (s Settings) options() options {
 // ---------- history and schedule, for the dashboard ----------
 
 type HistoryRow struct {
-	Time string `json:"time"`
-	OK   bool   `json:"ok"`
-	Msg  string `json:"msg"`
+	Time     string `json:"time"`
+	OK       bool   `json:"ok"`
+	Verified bool   `json:"verified"`
+	Msg      string `json:"msg"`
 }
 
 // parseHistory returns the newest rows first.
@@ -103,23 +106,32 @@ func parseHistory(text string, max int) []HistoryRow {
 			continue
 		}
 		msg := l[21:]
-		rows = append(rows, HistoryRow{Time: l[:16], OK: msg == "OK", Msg: strings.TrimPrefix(msg, "ERROR: ")})
+		ok := msg == "OK" || strings.HasPrefix(msg, "OK ")
+		rows = append(rows, HistoryRow{Time: l[:16], OK: ok, Verified: msg == "OK verified",
+			Msg: strings.TrimPrefix(strings.TrimPrefix(msg, "ERROR: "), "OK ")})
 	}
 	return rows
 }
 
 type Schedule struct {
-	Day  string `json:"day"`  // Sunday
-	Time string `json:"time"` // 04:00
-	Next string `json:"next"` // 2026-12-13 04:00
+	Day      string `json:"day"`      // Sunday
+	Time     string `json:"time"`     // 04:00
+	Next     string `json:"next"`     // 2026-12-13 04:00
+	OtherExe string `json:"otherExe"` // set when the task runs a different PlexBackup.exe
 }
 
 // parseTaskXML reads the day and time out of "schtasks /Query /XML" output.
 func parseTaskXML(out string) (day, at string, ok bool) {
+	day, at, _, ok = parseTask(out)
+	return
+}
+
+// parseTask reads the day, time and program out of "schtasks /Query /XML" output.
+func parseTask(out string) (day, at, exe string, ok bool) {
 	if i := strings.Index(out, "<Task"); i >= 0 {
 		out = out[i:]
 	} else {
-		return "", "", false
+		return "", "", "", false
 	}
 	var t struct {
 		Triggers struct {
@@ -132,15 +144,17 @@ func parseTaskXML(out string) (day, at string, ok bool) {
 				}
 			}
 		}
+		Actions struct{ Exec struct{ Command string } }
 	}
 	if err := xml.Unmarshal([]byte(out), &t); err != nil {
-		return "", "", false
+		return "", "", "", false
 	}
 	ct := t.Triggers.CalendarTrigger
+	exe = strings.Trim(t.Actions.Exec.Command, `"`)
 	if len(ct.ScheduleByWeek.DaysOfWeek.Days) == 0 || len(ct.StartBoundary) < 16 {
-		return "", "", false
+		return "", "", exe, false
 	}
-	return ct.ScheduleByWeek.DaysOfWeek.Days[0].XMLName.Local, ct.StartBoundary[11:16], true
+	return ct.ScheduleByWeek.DaysOfWeek.Days[0].XMLName.Local, ct.StartBoundary[11:16], exe, true
 }
 
 func nextRun(day, at string, now time.Time) string {
@@ -163,11 +177,15 @@ func currentSchedule() *Schedule {
 	if err != nil {
 		return nil
 	}
-	day, at, ok := parseTaskXML(string(out))
-	if !ok {
-		return &Schedule{Day: "scheduled", Time: "", Next: ""}
+	day, at, exe, ok := parseTask(string(out))
+	s := &Schedule{Day: "scheduled"}
+	if ok {
+		s = &Schedule{Day: day, Time: at, Next: nextRun(day, at, time.Now())}
 	}
-	return &Schedule{Day: day, Time: at, Next: nextRun(day, at, time.Now())}
+	if self, err := os.Executable(); err == nil && exe != "" && !strings.EqualFold(filepath.Clean(exe), filepath.Clean(self)) {
+		s.OtherExe = exe
+	}
+	return s
 }
 
 // ---------- folder picker ----------
@@ -255,6 +273,7 @@ func (j *jobState) add(line string) {
 
 type guiServer struct {
 	token    string
+	host     string // "127.0.0.1:port"; requests for any other Host are refused
 	setPath  string
 	job      jobState
 	lastPing atomic.Int64
@@ -312,10 +331,13 @@ func (g *guiServer) handler() http.Handler {
 			if t == "" {
 				t = r.URL.Query().Get("t")
 			}
-			if t != g.token {
+			// the Host check stops DNS-rebinding pages; the token stops everything else
+			if subtle.ConstantTimeCompare([]byte(t), []byte(g.token)) != 1 || (g.host != "" && r.Host != g.host) {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Referrer-Policy", "no-referrer")
 			h(w, r)
 		}
 	}
@@ -334,6 +356,7 @@ func (g *guiServer) handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(uiHTML)
@@ -393,6 +416,7 @@ func (g *guiServer) handler() http.Handler {
 			Action  string `json:"action"`
 			Version string `json:"version"`
 			Force   bool   `json:"force"`
+			Confirm bool   `json:"confirm"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil || !guiActions[req.Action] {
 			writeJSON(w, 400, map[string]string{"error": "unknown action"})
@@ -406,6 +430,13 @@ func (g *guiServer) handler() http.Handler {
 			if req.Version != "" {
 				o.version = filepath.Base(req.Version)
 			}
+		}
+		if req.Action == "fix" {
+			if !req.Confirm { // drive letters change only after the window asked
+				writeJSON(w, 400, map[string]string{"error": "changing drive letters needs confirmation"})
+				return
+			}
+			o.yes = true
 		}
 		if !g.start(req.Action, o) {
 			writeJSON(w, 409, map[string]string{"error": "another task is still running"})
@@ -464,7 +495,16 @@ func runGUI() {
 		alertFn("Plex Backup", "Could not start: "+err.Error())
 		return
 	}
-	url := fmt.Sprintf("http://%s/?t=%s", ln.Addr().String(), g.token)
+	g.host = ln.Addr().String()
+	url := fmt.Sprintf("http://%s/?t=%s", g.host, g.token)
+	if self, err := os.Executable(); err == nil {
+		probe := filepath.Join(filepath.Dir(self), ".plexbackup-write-test")
+		if err := os.WriteFile(probe, nil, 0644); err != nil {
+			alertFn("Plex Backup", "Plex Backup keeps its settings next to PlexBackup.exe, but it cannot write to "+filepath.Dir(self)+". Move PlexBackup.exe to a folder you can write to.")
+			return
+		}
+		os.Remove(probe)
+	}
 
 	// everything the engine prints goes to the window's log panel
 	orig := os.Stdout
@@ -476,6 +516,7 @@ func runGUI() {
 			for sc.Scan() {
 				g.job.add(strings.TrimRight(sc.Text(), "\r"))
 			}
+			io.Copy(io.Discard, r) // an over-long line must never block the writers
 		}()
 	}
 	if os.Getenv("PLEXBACKUP_NO_WINDOW") != "" {

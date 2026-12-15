@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 )
 
 const fakeRobocopy = `#!/usr/bin/env python3
@@ -55,10 +56,19 @@ print('files copied:', copied)
 sys.exit(1 if copied else 0)   # like robocopy: 1 = files were copied (success)
 `
 
+// fakeReg keeps the Plex key's values in $FAKE_STATE/registry and writes and
+// reads UTF-16 files with a byte-order mark, like reg.exe.
 const fakeReg = `#!/bin/sh
+R="$FAKE_STATE/registry"
+echo "$@" >> "$FAKE_STATE/reg.log"
 case "$1" in
-  export) printf 'Windows Registry Editor Version 5.00\n[%s]\n"FriendlyName"="%s"\n' "$2" "$(cat "$FAKE_STATE/servername" 2>/dev/null)" > "$3" ;;
-  import) cp "$2" "$FAKE_STATE/imported.reg" ;;
+  export)
+    [ -f "$R" ] || { echo "ERROR: The system was unable to find the specified registry key or value."; exit 1; }
+    { printf 'Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Software\\Plex, Inc.\\Plex Media Server]\r\n'; cat "$R"; } | iconv -f UTF-8 -t UTF-16 > "$3" ;;
+  import)
+    [ -n "$FAKE_REG_IMPORT_FAIL" ] && { echo "ERROR: Error accessing the registry."; exit 1; }
+    iconv -f UTF-16 -t UTF-8 "$2" | tr -d '\r' | grep -v -e '^Windows Registry' -e '^\[' -e '^$' > "$R" ;;
+  delete) [ -f "$R" ] || exit 1; rm -f "$R" ;;
   *) exit 1 ;;
 esac
 `
@@ -104,6 +114,7 @@ type fakeWin struct {
 	free     uint64
 	running  bool
 	stuck    bool // Plex never stops (e.g. a service restarts it)
+	foreign  bool // Plex runs under another Windows account
 	alerts   []string
 	fakeTime time.Time
 }
@@ -148,7 +159,7 @@ func newFakeWin(t *testing.T) *fakeWin {
 	os.WriteFile(f.plexExe, []byte(fakePlex), 0755)
 	os.WriteFile(filepath.Join(inst, "Plex SQLite.exe"), []byte(fakeSQLite), 0755)
 	write(t, filepath.Join(f.state, "integrity"), "ok\n")
-	write(t, filepath.Join(f.state, "servername"), "OldServer")
+	write(t, filepath.Join(f.state, "registry"), `"FriendlyName"="OldServer"`+"\n")
 
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_STATE", f.state)
@@ -175,7 +186,8 @@ func newFakeWin(t *testing.T) *fakeWin {
 	write(t, filepath.Join(f.dataDir, "Crash Reports", "1", "dump.dmp"), "dump")
 	write(t, filepath.Join(f.dataDir, "Updates", "installer.exe"), "installer")
 
-	regKeyExistsFn = func() bool { return true }
+	regKeyExistsFn = func() bool { return exists(filepath.Join(f.state, "registry")) }
+	plexForeignFn = func() bool { return f.foreign }
 	regStringFn = func(string) string { return "" }
 	runningPlexFn = func() (bool, string) {
 		if !f.running || (!f.stuck && exists(filepath.Join(f.state, "killed"))) {
@@ -194,6 +206,7 @@ func newFakeWin(t *testing.T) *fakeWin {
 	robocopyOut = io.Discard
 	t.Cleanup(func() {
 		regKeyExistsFn, regStringFn, runningPlexFn, listDrivesFn, existsFn = regKeyExists, regString, runningPlex, listDrives, exists
+		plexForeignFn = plexForeign
 		plexVersionFn, freeSpaceFn, volumeNameFn, alertFn, nowFn = plexVersion, freeSpace, volumeName, alertBox, time.Now
 		stopPoll, robocopyOut = time.Second, os.Stdout
 	})
@@ -271,7 +284,7 @@ func TestE2EBackupChangeRestoreCycle(t *testing.T) {
 		}
 	}
 	regs, _ := filepath.Glob(filepath.Join(f.dest, "Registry", "PlexMediaServer_2026-12-06_040000.reg"))
-	if len(regs) != 1 || !strings.Contains(read(regs[0]), `[HKCU\Software\Plex, Inc.\Plex Media Server]`) {
+	if len(regs) != 1 || !strings.Contains(utf16ToString([]byte(read(regs[0]))), `[HKEY_CURRENT_USER\Software\Plex, Inc.\Plex Media Server]`) {
 		t.Fatalf("registry export: %v", regs)
 	}
 	m, err := loadMap(f.dest)
@@ -321,7 +334,8 @@ func TestE2EBackupChangeRestoreCycle(t *testing.T) {
 	write(t, filepath.Join(f.dataDir, "Metadata", "junk.txt"), "junk from the fresh install")
 	write(t, filepath.Join(f.dataDir, "Cache", "new-cache.tmp"), "keep me")
 	write(t, filepath.Join(f.dataDir, "Logs", "new.log"), "keep me too")
-	write(t, filepath.Join(f.state, "servername"), "FreshInstall")
+	write(t, filepath.Join(f.state, "registry"), `"FriendlyName"="FreshInstall"`+"\n")
+	freshInstall := tree(f.dataDir)
 
 	// ---- restore the latest backup ----
 	o := f.opts()
@@ -332,27 +346,19 @@ func TestE2EBackupChangeRestoreCycle(t *testing.T) {
 	if !f.plexStarted() {
 		t.Fatal("Plex must be started after a restore")
 	}
-	got := tree(f.dataDir)
-	var gotData []string
-	for _, l := range got {
-		if !strings.HasPrefix(l, "Cache/") && !strings.HasPrefix(l, "Logs/") {
-			gotData = append(gotData, l)
-		}
+	if got := tree(f.dataDir); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("restored data differs from the backup.\nwant:\n%s\ngot:\n%s", strings.Join(want, "\n"), strings.Join(got, "\n"))
 	}
-	if strings.Join(gotData, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("restored data differs from the backup.\nwant:\n%s\ngot:\n%s", strings.Join(want, "\n"), strings.Join(gotData, "\n"))
+	if reg := read(filepath.Join(f.state, "registry")); !strings.Contains(reg, "OldServer") || strings.Contains(reg, "FreshInstall") {
+		t.Fatalf("the Plex key must be exactly the backed-up one, not a merge: %s", reg)
 	}
-	if !has(got, "Cache/new-cache.tmp=keep me") || !has(got, "Logs/new.log=keep me too") {
-		t.Fatal("folders that are not part of the backup must survive a restore")
+	// everything that was there before is kept for an undo
+	aside := f.dataDir + ".before-restore-2026-12-13_040000"
+	if strings.Join(tree(aside), "\n") != strings.Join(freshInstall, "\n") {
+		t.Fatalf("the previous Plex folder must be kept unchanged:\n%s", strings.Join(tree(aside), "\n"))
 	}
-	if imp := read(filepath.Join(f.state, "imported.reg")); !strings.Contains(imp, "OldServer") {
-		t.Fatalf("registry import used the wrong file: %s", imp)
-	}
-	// the library that was there before the restore is kept as a version
-	safety := filepath.Join(f.dest, "Versions", "PlexDB_2026-12-13_040000_before-restore.zip")
-	undo := t.TempDir()
-	if err := extractDBVersion(safety, undo); err != nil || read(filepath.Join(undo, libDB)) != "fresh empty library" {
-		t.Fatalf("before-restore copy: %v %s", err, read(filepath.Join(undo, libDB)))
+	if b, _ := os.ReadFile(filepath.Join(f.dest, "Registry", "BeforeRestore_2026-12-13_040000.reg")); !strings.Contains(utf16ToString(b), "FreshInstall") {
+		t.Fatal("the previous Plex settings must be saved before the restore")
 	}
 	if log := read(filepath.Join(f.state, "taskkill.log")); !strings.HasPrefix(log, "/IM Plex Media Server.exe\n") {
 		t.Fatalf("Plex must first be asked to close politely:\n%s", log)
@@ -450,7 +456,7 @@ func TestE2EFailedCopyIsFlaggedAndBlocksStrictRestore(t *testing.T) {
 	if err := run("restore", o); err == nil || !strings.Contains(err.Error(), "did not finish") {
 		t.Fatalf("strict restore must refuse an incomplete backup: %v", err)
 	}
-	if strings.Join(tree(f.dataDir), "\n") != strings.Join(before, "\n") || exists(filepath.Join(f.state, "imported.reg")) {
+	if strings.Join(tree(f.dataDir), "\n") != strings.Join(before, "\n") || strings.Contains(read(filepath.Join(f.state, "reg.log")), "import") {
 		t.Fatal("a refused restore must not change anything")
 	}
 	t.Setenv("FAKE_ROBOCOPY_FAIL", "")
@@ -479,7 +485,7 @@ func TestE2EGuards(t *testing.T) {
 	// backup folder inside the Plex data folder
 	o := f.opts()
 	o.dest = filepath.Join(f.dataDir, "Backups")
-	if err := run("backup", o); err == nil || !strings.Contains(err.Error(), "inside the Plex data folder") {
+	if err := run("backup", o); err == nil || !strings.Contains(err.Error(), "overlap") {
 		t.Fatalf("%v", err)
 	}
 	if exists(o.dest) {
@@ -584,7 +590,9 @@ func TestE2ERestoreStopsOnMovedDrives(t *testing.T) {
 		return nil
 	}
 	t.Cleanup(func() { changeLetterFn = changeLetter })
-	if err := run("fix", f.opts()); err != nil {
+	fo := f.opts()
+	fo.yes = true
+	if err := run("fix", fo); err != nil {
 		t.Fatal(err)
 	}
 	if err := run("check", f.opts()); err != nil {
@@ -701,7 +709,7 @@ func TestE2EPlexThatWillNotStop(t *testing.T) {
 	if err := run("restore", o); err == nil || !strings.Contains(err.Error(), "did not close") {
 		t.Fatalf("%v", err)
 	}
-	if strings.Join(tree(f.dataDir), "\n") != strings.Join(before, "\n") || exists(filepath.Join(f.state, "imported.reg")) {
+	if strings.Join(tree(f.dataDir), "\n") != strings.Join(before, "\n") || strings.Contains(read(filepath.Join(f.state, "reg.log")), "import") {
 		t.Fatal("a restore that cannot stop Plex must change nothing")
 	}
 }
@@ -716,4 +724,15 @@ func TestE2EPoliteCloseIgnoredThenForced(t *testing.T) {
 	if !strings.HasPrefix(log, "/IM Plex Media Server.exe\n/F /IM Plex Media Server.exe") {
 		t.Fatalf("expected a polite close, then a forced one:\n%s", log)
 	}
+}
+
+func utf16ToString(b []byte) string {
+	if len(b) >= 2 && b[0] == 0xFF && b[1] == 0xFE {
+		u := make([]uint16, 0, len(b)/2)
+		for i := 2; i+1 < len(b); i += 2 {
+			u = append(u, uint16(b[i])|uint16(b[i+1])<<8)
+		}
+		return string(utf16.Decode(u))
+	}
+	return string(b)
 }

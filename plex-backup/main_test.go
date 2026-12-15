@@ -316,11 +316,21 @@ func TestDBVersionErrors(t *testing.T) {
 	}
 }
 
+// step runs versionStep and then the rotation that doBackup does after success.
+func step(t *testing.T, src, ver, stamp string, keep int, status string) error {
+	t.Helper()
+	_, _, err := versionStep(src, ver, stamp, status)
+	if err == nil {
+		prune(ver, "PlexDB_*.zip", keep)
+	}
+	return err
+}
+
 func TestVersionRetention(t *testing.T) {
 	src, dest := t.TempDir(), t.TempDir()
 	os.WriteFile(filepath.Join(src, libDB), []byte("x"), 0644)
 	for i := 1; i <= 11; i++ {
-		if err := versionStep(src, filepath.Join(dest, "Versions"), fmt.Sprintf("2026-10-%02d_040000", i), 8, dbOK); err != nil {
+		if err := step(t, src, filepath.Join(dest, "Versions"), fmt.Sprintf("2026-10-%02d_040000", i), 8, dbOK); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -356,13 +366,13 @@ func TestCorruptDatabaseKeepsGoodVersions(t *testing.T) {
 	src, ver := t.TempDir(), filepath.Join(t.TempDir(), "Versions")
 	os.WriteFile(filepath.Join(src, libDB), []byte("x"), 0644)
 	for _, d := range []string{"01", "02", "03"} {
-		if err := versionStep(src, ver, "2026-11-"+d+"_040000", 3, dbOK); err != nil {
+		if err := step(t, src, ver, "2026-11-"+d+"_040000", 3, dbOK); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// 4 corrupt weeks: all 3 good versions stay, at most 2 corrupt copies are kept
 	for _, d := range []string{"08", "15", "22", "29"} {
-		if err := versionStep(src, ver, "2026-11-"+d+"_040000", 3, dbCorrupt); err == nil {
+		if err := step(t, src, ver, "2026-11-"+d+"_040000", 3, dbCorrupt); err == nil {
 			t.Fatal("expected an error for a corrupt database")
 		}
 	}
@@ -371,8 +381,8 @@ func TestCorruptDatabaseKeepsGoodVersions(t *testing.T) {
 	if len(good) != 3 || len(bad) != 2 || len(listVersions(filepath.Dir(ver))) != 3 {
 		t.Fatalf("good=%v bad=%v", good, bad)
 	}
-	// if the check could not run, the backup is still taken
-	if err := versionStep(src, ver, "2026-12-06_040000", 3, dbUnknown); err != nil {
+	// if the check could not run, the version is still taken
+	if err := step(t, src, ver, "2026-12-06_040000", 3, dbUnknown); err != nil {
 		t.Fatal(err)
 	}
 	good, _ = filepath.Glob(filepath.Join(ver, "PlexDB_*.zip"))
@@ -512,7 +522,7 @@ func TestFailureAlertAndHistory(t *testing.T) {
 }
 
 func TestRestoreRefusesWithoutBackup(t *testing.T) {
-	if err := run("restore", options{dest: t.TempDir(), yes: true}); err == nil || !strings.Contains(err.Error(), "no backup found") {
+	if err := run("restore", options{dest: t.TempDir(), yes: true}); err == nil || !strings.Contains(err.Error(), "no Plex library database") {
 		t.Fatalf("%v", err)
 	}
 }

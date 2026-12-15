@@ -1,6 +1,6 @@
 # Plex Backup: handoff pack
 
-Last updated 10 Dec 2026. Current build: **v1.0.1** (14 Dec 2026). 1.0.0 was released 12 Dec 2026; earlier version history was dropped at Ilker's request. 1.0.1 applies the fixes from a Ponytail audit (see section 8). This note has what is needed to pick the project up in a new chat.
+Last updated 15 Dec 2026. Published release: **v1.0.1** (14 Dec 2026, commit `053340d`). Candidate in progress: **v1.0.2-rc1** on local branch `audit-1.0.2` (not pushed, not released; see section 9). 1.0.0 was released 12 Dec 2026; earlier version history was dropped at Ilker's request. 1.0.1 applies the fixes from a Ponytail audit (see section 8). This note has what is needed to pick the project up in a new chat.
 
 ---
 
@@ -88,13 +88,11 @@ Not possible in the cloud sandbox: running the exe. Wine crashes on start there,
 
 ## 6. Next steps (in order)
 
-1. **Run the self-test on Windows** (Settings > Run self-test, or `PlexBackup.exe selftest`) and read `PlexBackup-selftest.txt`. ilker-p15 has been linked to chats before; a sandbox folder plus screen control worked for SRT Cleaner QA.
-2. Confirm the window opens cleanly (no sign-in prompt) with 1.0.0.
-3. Work through the nine-step checklist "Before 1.0.0 final" in the README. Restore and the drive-letter fix only on a machine or drive where it does not matter.
-4. Fix whatever fails, rebuild, re-run `go test ./...`.
-5. Rename the build to 1.0.0 when the checklist passes.
+1. Get approval for Windows qualification. Nothing of Plex Backup has run on Windows yet. Non-destructive first: `PlexBackup.exe selftest` on ilker-p15 (reads the real Plex, changes nothing). Destructive steps (restore, drive-letter change, real backup+restore cycle) only on a disposable Windows VM or spare PC with a test Plex, never on his production Plex.
+2. Work through the README "First-run checklist" and "Qualification status" table; fix what fails.
+3. Push `audit-1.0.2` (after approval), then release 1.0.2 with the zip attached via the github.com release form (see section 7 for how).
 
-Ideas not started: Browse via a native Windows folder dialog, a silent (no console) scheduled run, swapping two drive letters automatically, a backup of the current Plex data before a restore.
+Ideas not started: cancel button for a running task, native Windows folder dialog, swapping two drive letters automatically.
 
 ---
 
@@ -117,4 +115,31 @@ Ilker asked for the Ponytail ruleset ("lazy senior dev", github.com/DietrichGebe
 5. Missing Seasons had no tests in the repo. Fixed: `missing-seasons/test/compare.test.mjs` (node --test, no packages).
 6. Plex was always force-killed. Fixed: polite close first.
 7. Text menu duplicated the window. Removed.
+
+---
+
+## 9. Engineering audit, 1.0.2-rc1 (15 Dec 2026)
+
+Ilker asked for a full audit (backup integrity, restore safety, SQLite, robocopy, registry, drive letters, scheduling, security, portability, performance), Ponytail style, no history rewrite, no publishing. Work is on local branch `audit-1.0.2` on top of `656c947` (checkpoint tag `baseline-1.0.1-docs`).
+
+Confirmed defects fixed (severity, root cause):
+- P0 Wrong backup folder could delete files: `/MIR` into `<dest>\Data` even if that folder was the user's own. Now refused unless the folder is a Plex Backup (or `Data` is empty); overlap with the Plex folder is checked both ways with links resolved.
+- P0 Restore had no real rollback: it imported the registry (merge) and `/MIR`ed into the live Plex folder; on failure Plex was left half-restored. Now: export current key to `Registry\BeforeRestore_<stamp>.reg`, rename current folder to `<dir>.before-restore-<stamp>`, `reg delete` + `reg import` (exact key), copy into a fresh folder, database from the newest verified zip, integrity check; any failure renames back and re-imports automatically.
+- P0 `.reg` from a backup was imported unchecked. `validateReg` now accepts only sections under `HKEY_CURRENT_USER\Software\Plex, Inc.\Plex Media Server`, no deletions (fuzzed).
+- P0 Rotation could remove a good version right after writing an unverified one. Zip is now read back (CRCs + SHA-256) and pruning happens only after the whole backup succeeds.
+- P1 Restore used the mirror's database, which an interrupted backup can leave half-copied. Now uses the newest verified zip.
+- P1 Integrity "unknown" was reported as plain success, and only the main DB was checked. Both DBs checked; history `OK verified` / `OK not verified (...)`; `backup-manifest.json` written last.
+- P1 Plex under another account/service/elevated was not detected (wrong or missing data could be backed up). `plexForeign()` compares process token SIDs; backup also requires the Plex registry key.
+- P1 Plex restarting during the copy went unnoticed. Checked after the mirror.
+- P1 Restore always started Plex, and left it stopped on early failures. Now restarts only if it was running, also after rollback.
+- P1 Drive fix ran from the window without confirmation, could pick one of two cloned drives, could touch the system drive, and trusted the API's success. All fixed.
+- P1 Stale `backup.lock` blocked runs for 12 h after a crash. Now cleared when the recorded PID is gone.
+- P2 Plex downtime included zipping and verifying the DB (about 18 s per 600 MB). The zip is now built from the finished mirror after Plex restarts.
+- P2 Scheduled run showed a console window; window did not warn when the task runs another exe copy; GUI log pipe could block on a very long line; no Host/CSP checks; unwritable exe folder not reported. All fixed.
+
+Not changed on purpose: robocopy flags (`/MIR /XJ /R:1 /W:1 /MT:16`); no encryption of backups (documented that the `.reg` holds the Plex token; ACL changes would break restore on a new PC with a different SID); no cancel button.
+
+Testing: 76 Go tests (18 new safety regressions: foreign Data folder, overlap incl. symlink, registry/account refusal, manifest + verified history, Plex restart during copy, no rotation on failure, zip damage, tampered `.reg`, restore rollback on copy and import failure, verified-zip DB on restore, running-state preservation, stale lock, drive-fix guards, window Host/CSP/confirm, schedule exe check, restart-before-zip), 7 fuzz targets, race x2, 10 shuffled rounds, 600 MB round trip, browser click-through. Fake `reg` now writes UTF-16 with BOM and models delete/import like reg.exe.
+
+UNVERIFIED (needs Windows): every Windows API call incl. the new token/SID check and `processAlive`, Task Scheduler, alerts, Edge window, the Claude sign-in report, real Plex backup/restore, timings.
 

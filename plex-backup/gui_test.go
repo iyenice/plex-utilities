@@ -196,6 +196,9 @@ func TestStrictRestoreStopsOnDriveProblems(t *testing.T) {
 	dest := t.TempDir()
 	os.MkdirAll(dbDirOf(filepath.Join(dest, "Data")), 0755)
 	os.WriteFile(filepath.Join(dbDirOf(filepath.Join(dest, "Data")), libDB), []byte("db"), 0644)
+	os.MkdirAll(filepath.Join(dest, "Registry"), 0755)
+	os.WriteFile(filepath.Join(dest, "Registry", "PlexMediaServer_2026-12-01_040000.reg"),
+		[]byte("Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Software\\Plex, Inc.\\Plex Media Server]\r\n\"A\"=\"b\"\r\n"), 0644)
 	m := base()
 	js, _ := json.Marshal(m)
 	os.WriteFile(filepath.Join(dest, "DriveMap.json"), js, 0644)

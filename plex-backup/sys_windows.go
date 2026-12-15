@@ -244,3 +244,64 @@ func openWindow(url string) error {
 	}
 	return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
 }
+
+// plexForeign reports whether a Plex Media Server process runs that does not
+// belong to this Windows user (another account, a service, or elevated). Its
+// settings and data would then not be the ones this program backs up.
+func plexForeign() bool {
+	me, err := syscall.OpenCurrentProcessToken()
+	if err != nil {
+		return false
+	}
+	defer me.Close()
+	mine, err := me.GetTokenUser()
+	if err != nil {
+		return false
+	}
+	mySid, _ := mine.User.Sid.String()
+	snap, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return false
+	}
+	defer syscall.CloseHandle(snap)
+	var pe syscall.ProcessEntry32
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	for err = syscall.Process32First(snap, &pe); err == nil; err = syscall.Process32Next(snap, &pe) {
+		if !strings.EqualFold(syscall.UTF16ToString(pe.ExeFile[:]), "Plex Media Server.exe") {
+			continue
+		}
+		h, err := syscall.OpenProcess(0x1000 /*PROCESS_QUERY_LIMITED_INFORMATION*/, false, pe.ProcessID)
+		if err != nil {
+			return true
+		}
+		var tok syscall.Token
+		err = syscall.OpenProcessToken(h, syscall.TOKEN_QUERY, &tok)
+		syscall.CloseHandle(h)
+		if err != nil {
+			return true
+		}
+		u, err := tok.GetTokenUser()
+		tok.Close()
+		if err != nil {
+			return true
+		}
+		if sid, _ := u.User.Sid.String(); sid != mySid {
+			return true
+		}
+	}
+	return false
+}
+
+// processAlive reports whether a process with this id is still running.
+func processAlive(pid int) bool {
+	h, err := syscall.OpenProcess(0x1000 /*PROCESS_QUERY_LIMITED_INFORMATION*/, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer syscall.CloseHandle(h)
+	var code uint32
+	if syscall.GetExitCodeProcess(h, &code) != nil {
+		return true
+	}
+	return code == 259 // STILL_ACTIVE
+}

@@ -7,6 +7,8 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -24,7 +26,7 @@ import (
 	"unicode/utf16"
 )
 
-const appVersion = "1.0.1"
+const appVersion = "1.0.2-rc1"
 
 const (
 	regSubKey = `Software\Plex, Inc.\Plex Media Server`
@@ -58,6 +60,8 @@ func command(name string, args ...string) *exec.Cmd {
 var (
 	listDrivesFn             = listDrives
 	regKeyExistsFn           = regKeyExists
+	plexForeignFn            = plexForeign
+	processAliveFn           = processAlive
 	regStringFn              = regString
 	runningPlexFn            = runningPlex
 	volumeNameFn             = volumeName
@@ -442,6 +446,54 @@ func extractDBVersion(zipPath, dbDir string) error {
 	return nil
 }
 
+// verifyZip reads every entry to the end, which makes archive/zip check each
+// CRC, and returns the SHA-256 of the zip file itself.
+func verifyZip(path string) (string, error) {
+	r, err := zip.OpenReader(path)
+	if err != nil {
+		return "", err
+	}
+	defer r.Close()
+	found := false
+	for _, zf := range r.File {
+		found = found || zf.Name == dbBaseNames[0]
+		rc, err := zf.Open()
+		if err != nil {
+			return "", err
+		}
+		_, err = io.Copy(io.Discard, rc)
+		rc.Close()
+		if err != nil {
+			return "", fmt.Errorf("%s: %v", zf.Name, err)
+		}
+	}
+	if !found {
+		return "", errors.New("no library database inside")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// newestVersion is the newest regular backup version (not a 1.0.1-style
+// before-restore copy), or "".
+func newestVersion(dest string) string {
+	v := listVersions(dest)
+	for i := len(v) - 1; i >= 0; i-- {
+		if !strings.Contains(filepath.Base(v[i]), "_before-restore") {
+			return v[i]
+		}
+	}
+	return ""
+}
+
 const (
 	dbOK      = "ok"
 	dbCorrupt = "corrupt"
@@ -455,6 +507,25 @@ func checkIntegrity(sqlite, db string) string {
 	}
 	out, err := command(sqlite, "-readonly", db, "PRAGMA integrity_check;").CombinedOutput()
 	return parseIntegrity(string(out), err)
+}
+
+// checkDatabases checks every Plex database that exists in dbDir; the worst
+// result wins (corrupt > unknown > ok).
+func checkDatabases(sqlite, dbDir string) string {
+	worst := dbOK
+	for _, b := range dbBaseNames {
+		p := filepath.Join(dbDir, b)
+		if !exists(p) {
+			continue
+		}
+		switch integrityFn(sqlite, p) {
+		case dbCorrupt:
+			return dbCorrupt
+		case dbUnknown:
+			worst = dbUnknown
+		}
+	}
+	return worst
 }
 
 // parseIntegrity reports "corrupt" only on a definite sign of corruption. If the
@@ -475,31 +546,34 @@ func parseIntegrity(out string, runErr error) string {
 	}
 }
 
-// versionStep takes a dated version and prunes old ones when the database is
-// healthy. When it is corrupt, the corrupt copy is kept under a separate name,
-// good versions are left alone, and an error is returned (so the mirror is not
-// updated either).
-func versionStep(dbDir, verDir, stamp string, keep int, status string) error {
-	switch status {
-	case dbCorrupt:
+// versionStep saves a dated version when the database is not corrupt and
+// checks that the zip reads back. It never removes older versions; that
+// happens only after the whole backup has succeeded. A corrupt database is
+// kept under a separate name and stops the backup.
+func versionStep(dbDir, verDir, stamp, status string) (zipPath, sum string, err error) {
+	if status == dbCorrupt {
 		msg := "DATABASE IS CORRUPT: good versions and the mirror were left untouched; backup not updated."
 		if zp, err := createDBVersionNamed(dbDir, verDir, "CORRUPT_PlexDB_"+stamp+".zip"); err == nil {
 			msg += " Corrupt copy saved as " + zp
 		}
 		prune(verDir, "CORRUPT_PlexDB_*.zip", 2)
-		return errors.New(msg)
-	case dbUnknown:
-		fmt.Println("WARNING: integrity check could not run (Plex SQLite missing or failed).")
-	default:
-		fmt.Println("Database is healthy.")
+		return "", "", errors.New(msg)
+	}
+	if status == dbUnknown {
+		fmt.Println("WARNING: the database integrity check could not run, so this backup will be marked NOT VERIFIED.")
+	} else {
+		fmt.Println("Database integrity: confirmed.")
 	}
 	zp, err := createDBVersion(dbDir, verDir, stamp)
 	if err != nil {
-		return fmt.Errorf("could not save database version: %v", err)
+		return "", "", fmt.Errorf("could not save database version: %v", err)
+	}
+	if sum, err = verifyZip(zp); err != nil {
+		os.Remove(zp)
+		return "", "", fmt.Errorf("the new database version did not read back correctly (%v); older versions were kept", err)
 	}
 	fmt.Println("DB version   :", zp)
-	prune(verDir, "PlexDB_*.zip", keep)
-	return nil
+	return zp, sum, nil
 }
 
 func listVersions(dest string) []string {
@@ -786,12 +860,59 @@ func insideOf(child, parent string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
+// realPath resolves links and junctions where possible, so two spellings of
+// the same folder compare equal.
+func realPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	// not created yet: resolve the nearest existing parent
+	if parent := filepath.Dir(p); parent != p {
+		return filepath.Join(realPath(parent), filepath.Base(p))
+	}
+	return p
+}
+
+// overlap reports whether one folder is the other or lies inside it.
+func overlap(a, b string) bool {
+	a, b = realPath(a), realPath(b)
+	return insideOf(a, b) || insideOf(b, a)
+}
+
+// isBackupFolder: the folder already holds a Plex Backup (any version).
+func isBackupFolder(dest string) bool {
+	for _, n := range []string{"DriveMap.json", "Versions", "backup-history.log", manifestFile} {
+		if exists(filepath.Join(dest, n)) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkBackupDest refuses folders where mirroring could delete unrelated files.
+func checkBackupDest(dest, dataDir string) error {
+	if overlap(dest, dataDir) {
+		return errors.New("the backup folder and the Plex data folder overlap; choose a backup folder somewhere else")
+	}
+	if d := filepath.Join(dest, "Data"); !isEmptyDir(d) && !isBackupFolder(dest) {
+		return fmt.Errorf("%s already has a \"Data\" folder that Plex Backup did not create. Backing up there would replace its contents, so choose an empty folder or a new one", dest)
+	}
+	return nil
+}
+
 // acquireLock stops two backups or restores from running on the same backup
 // folder at once (for example the weekly task and a manual run).
 func acquireLock(dest string) (release func(), err error) {
 	p := filepath.Join(dest, lockFile)
-	if fi, e := os.Stat(p); e == nil && time.Since(fi.ModTime()) > lockMaxAge {
-		os.Remove(p) // left behind by a run that was cut off
+	if b, e := os.ReadFile(p); e == nil {
+		var pid int
+		fmt.Sscanf(string(b), "pid %d", &pid)
+		if fi, e := os.Stat(p); e == nil && (time.Since(fi.ModTime()) > lockMaxAge || pid <= 0 || !processAliveFn(pid)) {
+			os.Remove(p) // left behind by a run that was cut off
+		}
 	}
 	f, e := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	if e != nil {
@@ -805,6 +926,44 @@ func acquireLock(dest string) (release func(), err error) {
 	return func() { os.Remove(p) }, nil
 }
 
+// validateReg accepts only a reg.exe export of the Plex key: every section
+// must be that key or below it, and nothing may be deleted. A tampered file
+// can therefore not change other parts of the registry.
+func validateReg(path string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	text := string(b)
+	if len(b) >= 2 && b[0] == 0xFF && b[1] == 0xFE { // reg.exe writes UTF-16LE
+		u := make([]uint16, 0, len(b)/2)
+		for i := 2; i+1 < len(b); i += 2 {
+			u = append(u, uint16(b[i])|uint16(b[i+1])<<8)
+		}
+		text = string(utf16.Decode(u))
+	}
+	lines := strings.Split(strings.ReplaceAll(text, "\r", ""), "\n")
+	if !strings.HasPrefix(strings.TrimPrefix(lines[0], "\ufeff"), "Windows Registry Editor Version 5.00") {
+		return errors.New("not a registry export")
+	}
+	key := strings.ToLower(`[HKEY_CURRENT_USER\` + regSubKey)
+	sections := 0
+	for _, l := range lines[1:] {
+		if !strings.HasPrefix(l, "[") {
+			continue
+		}
+		low := strings.ToLower(strings.TrimSpace(l))
+		if !(low == key+"]" || strings.HasPrefix(low, key+`\`)) || !strings.HasSuffix(low, "]") {
+			return fmt.Errorf("it touches a registry key outside Plex: %s", strings.TrimSpace(l))
+		}
+		sections++
+	}
+	if sections == 0 {
+		return errors.New("it contains no Plex settings")
+	}
+	return nil
+}
+
 // backupHasDatabase: a backup without the library database is incomplete (or
 // not a Plex Backup folder at all); restoring from it would wipe Plex.
 func backupHasDatabase(dataSrc string) bool {
@@ -813,36 +972,67 @@ func backupHasDatabase(dataSrc string) bool {
 
 // ---------- BACKUP ----------
 
-func doBackup(o options) error {
+const manifestFile = "backup-manifest.json"
+
+// Manifest is written last, only when a backup has fully succeeded. It is the
+// evidence of what the backup holds.
+type Manifest struct {
+	App, Created, Computer, PlexVersion, DataDir string
+	Database                                     string // zip in Versions
+	DatabaseSHA256                               string
+	Integrity                                    string // ok | unknown
+	Registry                                     string
+	Verified                                     bool
+}
+
+func writeJSONFile(path string, v any) error {
+	js, _ := json.MarshalIndent(v, "", "  ")
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, js, 0644); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func doBackup(o options) (summary string, err error) {
 	dataDir := plexDataDir()
-	if !exists(dataDir) {
-		return fmt.Errorf("Plex data folder not found: %s", dataDir)
+	if !backupHasDatabase(dataDir) {
+		return "", fmt.Errorf("no Plex library database in %s. Is Plex installed for this Windows user?", dataDir)
 	}
 	if !regKeyExistsFn() {
-		fmt.Println("WARNING: Plex registry key not found. Does Plex run under this Windows user?")
+		return "", errors.New("Plex's settings were not found in this Windows user's registry. Run Plex Backup as the Windows user that runs Plex")
+	}
+	if plexForeignFn() {
+		return "", errors.New("Plex is running under another Windows account, as a service, or with administrator rights. Run Plex Backup the same way, or stop that Plex first")
 	}
 	fmt.Println("Data folder  :", dataDir)
 	fmt.Println("Destination  :", o.dest)
-	if insideOf(o.dest, dataDir) {
-		return errors.New("the backup folder is inside the Plex data folder; choose a folder somewhere else")
+	if err := checkBackupDest(o.dest, dataDir); err != nil {
+		return "", err
 	}
 
 	dataDst := filepath.Join(o.dest, "Data")
 	regDst := filepath.Join(o.dest, "Registry")
 	logDst := filepath.Join(o.dest, "Logs")
 	verDst := filepath.Join(o.dest, "Versions")
-	for _, d := range []string{dataDst, regDst, logDst} {
+	for _, d := range []string{dataDst, regDst, logDst, verDst} {
 		if err := os.MkdirAll(d, 0755); err != nil {
-			return err
+			return "", err
 		}
 	}
 	release, err := acquireLock(o.dest)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer release()
+	if old, _ := filepath.Glob(filepath.Join(verDst, "*.tmp")); len(old) > 0 {
+		for _, f := range old { // half-written zips from a run that was cut off
+			os.Remove(f)
+		}
+	}
 	if err := spaceCheck(o, dataDir, dataDst); err != nil {
-		return err
+		return "", err
 	}
 	stamp := nowFn().Format("2006-01-02_150405")
 
@@ -850,29 +1040,36 @@ func doBackup(o options) error {
 	if plexExe == "" {
 		plexExe = findPlexFile("", "Plex Media Server.exe")
 	}
+	restarted := false
+	restart := func() {
+		if wasRunning && !o.noRestart && !restarted {
+			restarted = true
+			startPlex(plexExe)
+		}
+	}
 	if wasRunning {
 		if err := stopPlex(); err != nil {
-			return err
+			return "", err
 		}
-		if !o.noRestart {
-			defer startPlex(plexExe)
-		}
+		defer restart() // error paths
 	}
 
 	// 1) registry
-	if regKeyExistsFn() {
-		regFile := filepath.Join(regDst, "PlexMediaServer_"+stamp+".reg")
-		if out, err := command("reg", "export", regKeyExe, regFile, "/y").CombinedOutput(); err != nil {
-			return fmt.Errorf("registry export failed: %v %s", err, out)
-		}
-		fmt.Println("Registry     :", regFile)
-		prune(regDst, "PlexMediaServer_*.reg", keepReg)
+	regFile := filepath.Join(regDst, "PlexMediaServer_"+stamp+".reg")
+	if out, err := command("reg", "export", regKeyExe, regFile, "/y").CombinedOutput(); err != nil {
+		os.Remove(regFile)
+		return "", fmt.Errorf("registry export failed: %v %s", err, strings.TrimSpace(string(out)))
 	}
+	if err := validateReg(regFile); err != nil {
+		os.Remove(regFile)
+		return "", fmt.Errorf("the registry export is not usable: %v", err)
+	}
+	fmt.Println("Registry     :", regFile)
 
 	// 2) drive map
 	host, _ := os.Hostname()
 	m := DriveMap{
-		Created:      time.Now().Format("2006-01-02T15:04:05"),
+		Created:      nowFn().Format("2006-01-02T15:04:05"),
 		ComputerName: host,
 		PlexVersion:  plexVersionFn(plexExe),
 		Libraries:    readLibraries(dataDir, plexExe),
@@ -884,36 +1081,59 @@ func doBackup(o options) error {
 	if m.PlexVersion != "" {
 		fmt.Println("Plex version :", m.PlexVersion)
 	}
-	js, _ := json.MarshalIndent(m, "", "  ")
 	mapFile := filepath.Join(o.dest, "DriveMap.json")
-	if err := os.WriteFile(mapFile, js, 0644); err != nil {
-		return err
+	if err := writeJSONFile(mapFile, m); err != nil {
+		return "", err
 	}
 	fmt.Printf("Drive map    : %s (%d library paths, %d drives)\n", mapFile, len(m.Libraries), len(m.Drives))
 
-	// 3) database version (dated zip) - lets you go back even if the mirror goes bad
+	// 3) integrity before anything is copied: a corrupt database never reaches the mirror
 	fmt.Println("Checking database integrity...")
-	status := integrityFn(findPlexFile(plexExe, "Plex SQLite.exe"), filepath.Join(dbDirOf(dataDir), dbBaseNames[0]))
-	if err := versionStep(dbDirOf(dataDir), verDst, stamp, o.keep, status); err != nil {
-		return err
+	status := checkDatabases(findPlexFile(plexExe, "Plex SQLite.exe"), dbDirOf(dataDir))
+	if status == dbCorrupt {
+		_, _, err := versionStep(dbDirOf(dataDir), verDst, stamp, status)
+		return "", err
 	}
 
-	// 4) data folder mirror
+	// 4) data folder mirror. The flag marks the mirror as half-updated until the
+	// copy finishes; the database versions are not affected by the mirror.
 	fmt.Println("Copying files (the first run can take a long time)...")
-	// The flag marks the mirror as half-updated until the copy finishes, so a
-	// restore never silently uses a copy that was cut off.
 	flag := filepath.Join(o.dest, incompleteFlag)
 	os.WriteFile(flag, []byte("A backup started on "+stamp+" and did not finish.\r\nThe copy in the Data folder may be incomplete. Run a backup again; this file disappears when one completes.\r\n"), 0644)
 	if err := robocopy(dataDir, dataDst, excludes(o), filepath.Join(logDst, "backup_"+stamp+".log")); err != nil {
-		return fmt.Errorf("copying files failed (%v); the copy in Data may be incomplete, run the backup again", err)
+		return "", fmt.Errorf("copying files failed (%v); the copy in Data may be incomplete, run the backup again", err)
+	}
+	if running, _ := runningPlexFn(); running {
+		return "", errors.New("Plex started again while files were being copied (another program or service restarted it), so the copy may not be consistent. Run the backup again")
 	}
 	if !backupHasDatabase(dataDst) {
-		return errors.New("the copy finished but the library database is missing from it; the backup is not usable")
+		return "", errors.New("the copy finished but the library database is missing from it; the backup is not usable")
+	}
+
+	// 5) Plex can run again: the database version is made from the finished copy,
+	// which was taken while Plex was stopped.
+	restart()
+	zp, sum, err := versionStep(dbDirOf(dataDst), verDst, stamp, status)
+	if err != nil {
+		return "", err
+	}
+
+	// 6) completion: manifest last, then remove old copies
+	man := Manifest{App: appVersion, Created: m.Created, Computer: host, PlexVersion: m.PlexVersion, DataDir: dataDir,
+		Database: filepath.Base(zp), DatabaseSHA256: sum, Integrity: status, Registry: filepath.Base(regFile), Verified: status == dbOK}
+	if err := writeJSONFile(filepath.Join(o.dest, manifestFile), man); err != nil {
+		return "", fmt.Errorf("could not write %s: %v", manifestFile, err)
 	}
 	os.Remove(flag)
+	prune(verDst, "PlexDB_*.zip", o.keep)
+	prune(regDst, "PlexMediaServer_*.reg", keepReg)
 	prune(logDst, "backup_*.log", keepLogs)
-	fmt.Println("\nBACKUP COMPLETE.")
-	return nil
+	if man.Verified {
+		fmt.Println("\nBACKUP COMPLETE AND VERIFIED.")
+		return "verified", nil
+	}
+	fmt.Println("\nBACKUP COMPLETE, NOT VERIFIED: the database integrity check could not run.")
+	return "not verified (integrity check unavailable)", nil
 }
 
 // ---------- DRIVE CHECK ----------
@@ -993,13 +1213,21 @@ func checkDrives(dest string, fix bool) (int, error) {
 			continue
 		}
 		var found *Drive
+		matches := 0
 		if old.Serial != "" {
 			for i := range now {
 				if now[i].Serial == old.Serial && now[i].Type == "Local" {
-					found = &now[i]
-					break
+					matches++
+					if found == nil {
+						found = &now[i]
+					}
 				}
 			}
+		}
+		if matches > 1 {
+			problems++
+			fmt.Printf("[X]  %s -> %d drives have this serial number (a cloned drive?). Plex Backup cannot tell them apart; set the letter in Disk Management.\n", desc, matches)
+			continue
 		}
 		if found == nil {
 			problems++
@@ -1022,11 +1250,19 @@ func checkDrives(dest string, fix bool) (int, error) {
 			fmt.Printf("       Letter %s is in use by another drive ('%s'). Move that drive to another letter first.\n", letter, at.Label)
 			continue
 		}
+		if strings.EqualFold(found.Letter, sysDrive) || strings.EqualFold(letter, sysDrive) {
+			problems++
+			fmt.Println("       The Windows system drive is never changed. Set the letter in Disk Management if needed.")
+			continue
+		}
 		if err := changeLetterFn(found.Letter, letter); err != nil {
 			problems++
 			fmt.Println("       Could not fix:", err)
+		} else if d := findDrive(listDrivesFn(), letter); d == nil || d.Serial != old.Serial {
+			problems++
+			fmt.Printf("       Windows reported success, but %s does not show the expected drive. Check Disk Management.\n", letter)
 		} else {
-			fmt.Printf("       Fixed: %s -> %s\n", found.Letter, letter)
+			fmt.Printf("       Fixed: %s -> %s (checked)\n", found.Letter, letter)
 		}
 	}
 
@@ -1052,30 +1288,68 @@ func checkDrives(dest string, fix bool) (int, error) {
 
 // ---------- RESTORE ----------
 
-func doRestore(o options) error {
-	dataSrc := filepath.Join(o.dest, "Data")
-	if !exists(dataSrc) {
-		return fmt.Errorf("no backup found at %s", dataSrc)
+// freeName returns p, or p-2, p-3... if p is taken.
+func freeName(p string) string {
+	n := p
+	for i := 2; exists(n); i++ {
+		n = fmt.Sprintf("%s-%d", p, i)
 	}
+	return n
+}
+
+// regReplace deletes the Plex key and imports file (if any), so the key ends up
+// exactly as in the file instead of a merge of old and new values.
+func regReplace(file string) error {
+	command("reg", "delete", regKeyExe, "/f").Run() // fails if the key is absent; harmless
+	if file == "" {
+		return nil
+	}
+	if out, err := command("reg", "import", file).CombinedOutput(); err != nil {
+		return fmt.Errorf("%v %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func doRestore(o options) (err error) {
+	dataSrc := filepath.Join(o.dest, "Data")
 	if !backupHasDatabase(dataSrc) {
 		return fmt.Errorf("the backup at %s has no Plex library database: it is incomplete, or this is not a Plex Backup folder. Nothing was changed", o.dest)
 	}
+	zp := newestVersion(o.dest)
 	if o.version != "" {
-		zp := o.version
+		zp = o.version
 		if !filepath.IsAbs(zp) {
 			zp = filepath.Join(o.dest, "Versions", zp)
 		}
-		if !exists(zp) {
-			return fmt.Errorf("database version not found: %s. Nothing was changed", zp)
-		}
+	}
+	if zp != "" && !exists(zp) {
+		return fmt.Errorf("database version not found: %s. Nothing was changed", zp)
+	}
+	if zp == "" {
+		fmt.Println("WARNING: the backup has no database version; the database copy in Data is used.")
+	} else if _, err := verifyZip(zp); err != nil {
+		return fmt.Errorf("database version %s is not usable (%v). Nothing was changed", filepath.Base(zp), err)
+	}
+	regs, _ := filepath.Glob(filepath.Join(o.dest, "Registry", "PlexMediaServer_*.reg"))
+	sort.Strings(regs)
+	if len(regs) == 0 {
+		return errors.New("the backup has no registry export (Plex settings and server identity). Nothing was changed")
+	}
+	regFile := regs[len(regs)-1]
+	if err := validateReg(regFile); err != nil {
+		return fmt.Errorf("%s was refused: %v. Nothing was changed", filepath.Base(regFile), err)
+	}
+	if plexForeignFn() {
+		return errors.New("Plex is running under another Windows account, as a service, or with administrator rights. Run Plex Backup the same way, or stop that Plex first. Nothing was changed")
+	}
+	if overlap(o.dest, plexDataDir()) {
+		return errors.New("the backup folder and the Plex data folder overlap. Nothing was changed")
 	}
 	release, err := acquireLock(o.dest)
 	if err != nil {
 		return err
 	}
 	defer release()
-	regs, _ := filepath.Glob(filepath.Join(o.dest, "Registry", "PlexMediaServer_*.reg"))
-	sort.Strings(regs)
 
 	plexExe := findPlexFile("", "Plex Media Server.exe")
 	wasRunning, running := runningPlexFn()
@@ -1086,7 +1360,7 @@ func doRestore(o options) error {
 		fmt.Println("WARNING: Plex Media Server does not appear to be installed. Install Plex first.")
 	}
 
-	fmt.Println("This OVERWRITES the Plex settings and library on this computer.")
+	fmt.Println("This REPLACES the Plex settings and library on this computer. The current ones are kept aside so they can be put back.")
 	if !o.yes && !confirm("Continue?") {
 		return errors.New("cancelled")
 	}
@@ -1104,7 +1378,7 @@ func doRestore(o options) error {
 	}
 
 	if exists(filepath.Join(o.dest, incompleteFlag)) {
-		fmt.Println("WARNING: the last backup did not finish, so the copy in Data may be incomplete.")
+		fmt.Println("WARNING: the last backup did not finish, so posters and metadata in Data may be incomplete (the database comes from its own verified version).")
 		if o.strict {
 			return errors.New("the last backup did not finish: run a backup first, or tick \"restore anyway\"")
 		}
@@ -1113,7 +1387,6 @@ func doRestore(o options) error {
 		}
 	}
 
-	// drive check first: if there are problems, ask before touching anything
 	if exists(filepath.Join(o.dest, "DriveMap.json")) {
 		fmt.Println("\n--- Drive match check ---")
 		problems, err := checkDrives(o.dest, false)
@@ -1128,64 +1401,108 @@ func doRestore(o options) error {
 		}
 	}
 
+	need := dirSize(dataSrc, nil) + 1<<30
+	if free, ok := freeSpaceFn(filepath.Dir(plexDataDir())); ok && free < need {
+		return fmt.Errorf("not enough free space for the restored Plex folder: %.1f GB free, about %.1f GB needed (the current folder is kept). Nothing was changed", gb(free), gb(need))
+	}
+
 	if wasRunning {
 		if err := stopPlex(); err != nil {
 			return err
 		}
 	}
-
-	// Keep today's library before overwriting it, so a wrong restore can be undone.
-	if cur := dbDirOf(plexDataDir()); exists(filepath.Join(cur, dbBaseNames[0])) {
-		zp, err := createDBVersionNamed(cur, filepath.Join(o.dest, "Versions"), "PlexDB_"+nowFn().Format("2006-01-02_150405")+"_before-restore.zip")
-		if err != nil {
-			return fmt.Errorf("could not save the current library before restoring, so nothing was changed: %v", err)
+	restart := func() {
+		if wasRunning && !o.noRestart {
+			startPlex(plexExe)
 		}
-		fmt.Println("Current library saved as:", zp)
 	}
+	stamp := nowFn().Format("2006-01-02_150405")
 
-	if len(regs) > 0 {
-		latest := regs[len(regs)-1]
-		if out, err := command("reg", "import", latest).CombinedOutput(); err != nil {
-			return fmt.Errorf("registry import failed: %v %s", err, out)
+	// Keep everything needed to undo the restore: the current registry key and
+	// the whole current data folder (renamed, not copied).
+	regBefore := ""
+	if regKeyExistsFn() {
+		regBefore = filepath.Join(o.dest, "Registry", "BeforeRestore_"+stamp+".reg")
+		if out, err := command("reg", "export", regKeyExe, regBefore, "/y").CombinedOutput(); err != nil {
+			restart()
+			return fmt.Errorf("could not save the current Plex settings (%v %s). Nothing was changed", err, strings.TrimSpace(string(out)))
 		}
-		fmt.Println("Registry restored from:", latest)
-	} else {
-		fmt.Println("WARNING: the backup has no registry file; only the data folder will be restored.")
+	}
+	target, aside := "", ""
+	undo := func(why error) error {
+		msg := why.Error()
+		if target != "" && exists(target) {
+			failed := freeName(target + ".failed-restore-" + stamp)
+			if e := os.Rename(target, failed); e != nil {
+				return fmt.Errorf("%s. UNDO FAILED: could not move the partly restored folder %s aside (%v). Your previous Plex folder is safe at %s and your previous settings at %s", msg, target, e, aside, regBefore)
+			}
+			msg += ". The partly restored folder was kept at " + failed
+		}
+		if aside != "" {
+			if e := os.Rename(aside, target); e != nil {
+				return fmt.Errorf("%s. UNDO FAILED: rename %s back to %s by hand (%v); previous settings: %s", msg, aside, target, e, regBefore)
+			}
+		}
+		if e := regReplace(regBefore); e != nil {
+			return fmt.Errorf("%s. UNDO FAILED for the settings: import %s by hand (%v). The Plex folder is back as it was", msg, regBefore, e)
+		}
+		restart()
+		return fmt.Errorf("%s. Everything was put back as it was before the restore", msg)
 	}
 
-	dataDir := plexDataDir() // after the registry import: honours a custom data path
-	if vol := filepath.VolumeName(dataDir); vol != "" && !exists(vol+`\`) {
-		return fmt.Errorf("the Plex data folder is on %s but that drive does not exist: %s", vol, dataDir)
+	if err := regReplace(regFile); err != nil {
+		return undo(fmt.Errorf("registry import failed: %v", err))
 	}
-	if err := os.MkdirAll(dataDir, 0755); err != nil {
-		return err
+	fmt.Println("Registry restored from:", filepath.Base(regFile))
+	target = plexDataDir() // after the import: honours a custom data path
+	if vol := filepath.VolumeName(target); vol != "" && !exists(vol+`\`) {
+		t := target
+		target = ""
+		return undo(fmt.Errorf("the Plex data folder is on %s but that drive does not exist: %s", vol, t))
 	}
-	fmt.Println("Data folder  :", dataDir)
+	if overlap(o.dest, target) {
+		target = ""
+		return undo(errors.New("the restored Plex data folder would overlap the backup folder"))
+	}
+	if exists(target) {
+		aside = freeName(target + ".before-restore-" + stamp)
+		if err := os.Rename(target, aside); err != nil {
+			aside, target = "", ""
+			return undo(fmt.Errorf("could not move the current Plex folder aside (%v); is a file in it open?", err))
+		}
+		fmt.Println("Previous Plex folder kept at:", aside)
+	}
+	if err := os.MkdirAll(target, 0755); err != nil {
+		return undo(err)
+	}
+	fmt.Println("Data folder  :", target)
 	fmt.Println("Restoring files...")
-	// Folders that are not in the backup (regenerated ones) are excluded so they
-	// are not purged at the target.
-	var keep []string
-	for _, d := range []string{"Updates", "Cache", "Logs", "Crash Reports", "Diagnostics"} {
-		if !exists(filepath.Join(dataSrc, d)) {
-			keep = append(keep, d)
-		}
+	if err := robocopy(dataSrc, target, nil, ""); err != nil {
+		return undo(fmt.Errorf("copying files failed: %v", err))
 	}
-	if err := robocopy(dataSrc, dataDir, keep, ""); err != nil {
-		return err
-	}
-	if o.version != "" {
-		zp := o.version
-		if !filepath.IsAbs(zp) {
-			zp = filepath.Join(o.dest, "Versions", zp)
+	if zp != "" {
+		if err := extractDBVersion(zp, dbDirOf(target)); err != nil {
+			return undo(fmt.Errorf("could not restore the database version: %v", err))
 		}
-		if err := extractDBVersion(zp, dbDirOf(dataDir)); err != nil {
-			return fmt.Errorf("could not restore the database version: %v", err)
-		}
-		fmt.Println("Database rolled back to:", filepath.Base(zp))
+		fmt.Println("Database from:", filepath.Base(zp))
 	}
-	fmt.Println("\nRESTORE COMPLETE.")
-	if !o.noRestart {
-		startPlex(plexExe)
+	sqlite := findPlexFile(plexExe, "Plex SQLite.exe")
+	switch checkDatabases(sqlite, dbDirOf(target)) {
+	case dbCorrupt:
+		return undo(errors.New("the restored database failed its integrity check"))
+	case dbOK:
+		fmt.Println("\nRESTORE COMPLETE. The restored database passed its integrity check.")
+	default:
+		fmt.Println("\nRESTORE COMPLETE. The restored database could not be checked (Plex SQLite not found).")
+	}
+	if aside != "" {
+		fmt.Println("To undo: close Plex, rename", aside, "back to", target, "and import", regBefore)
+		fmt.Println("Delete", aside, "once you are happy with the restore.")
+	}
+	fmt.Println("If the old PC still runs this Plex server, shut it down: two servers with the same identity conflict.")
+	restart()
+	if !wasRunning {
+		fmt.Println("Plex was not running before, so it was not started. Start it when you are ready.")
 	}
 	return nil
 }
@@ -1260,7 +1577,7 @@ func doSelfTest(o options) error {
 	for _, l := range libs {
 		check("  library folder reachable", existsFn(l.Path), l.Library+" -> "+l.Path)
 	}
-	switch st := integrityFn(sqlite, filepath.Join(dbDirOf(dataDir), dbBaseNames[0])); st {
+	switch st := checkDatabases(sqlite, dbDirOf(dataDir)); st {
 	case dbOK:
 		check("Database integrity check", true, "ok")
 	case dbCorrupt:
@@ -1362,7 +1679,7 @@ func run(cmd string, o options) error {
 	}
 	switch cmd {
 	case "backup":
-		err := doBackup(o)
+		summary, err := doBackup(o)
 		if err != nil {
 			appendHistory(o.dest, "ERROR: "+err.Error())
 			if o.notify {
@@ -1370,7 +1687,7 @@ func run(cmd string, o options) error {
 					err.Error()+"\n\nTime: "+time.Now().Format("2006-01-02 15:04")+"\nLog: "+filepath.Join(o.dest, "backup-history.log"))
 			}
 		} else {
-			appendHistory(o.dest, "OK")
+			appendHistory(o.dest, "OK "+summary)
 		}
 		return err
 	case "schedule":
@@ -1384,6 +1701,15 @@ func run(cmd string, o options) error {
 		}
 		return err
 	case "fix":
+		if !o.yes {
+			n, err := checkDrives(o.dest, false)
+			if err != nil || n == 0 {
+				return err
+			}
+			if !confirm("Change the drive letters marked [!] above back to their old letters?") {
+				return errors.New("cancelled")
+			}
+		}
 		n, err := checkDrives(o.dest, true)
 		if err == nil && n > 0 {
 			return errors.New("some drive problems could not be fixed")
@@ -1415,7 +1741,7 @@ func main() {
   PlexBackup.exe schedule   [-dest DIR] [-day 7] [-time 04:00] [-keep 8] [-logs] [-cache]
   PlexBackup.exe unschedule
   PlexBackup.exe check      [-dest DIR]
-  PlexBackup.exe fix        [-dest DIR]          (administrator)
+  PlexBackup.exe fix        [-dest DIR] [-yes]   (administrator)
   PlexBackup.exe restore    [-dest DIR] [-version PlexDB_....zip] [-yes] [-norestart]
   PlexBackup.exe selftest   [-notify]
   PlexBackup.exe version
@@ -1435,6 +1761,10 @@ Without -dest, the PlexBackup folder next to the exe is used.`)
 	fs.StringVar(&o.day, "day", "7", "weekly backup day (1=Mon ... 7=Sun)")
 	fs.StringVar(&o.at, "time", "04:00", "weekly backup time (24h)")
 	fs.Parse(os.Args[2:])
+	if cmd == "backup" && o.notify { // started by the scheduled task: no console window
+		detachConsole()
+		guiMode = true
+	}
 	if err := run(cmd, o); err != nil {
 		fmt.Println("\nERROR:", err)
 		os.Exit(1)

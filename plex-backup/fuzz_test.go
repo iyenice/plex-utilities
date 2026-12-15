@@ -175,3 +175,24 @@ func TestLargeDatabaseVersion(t *testing.T) {
 		t.Fatalf("%d != %d", a.Size(), b.Size())
 	}
 }
+
+// FuzzValidateReg: a backup's .reg file is untrusted input. Whatever it holds,
+// an accepted file may only name sections inside the Plex key.
+func FuzzValidateReg(f *testing.F) {
+	f.Add("Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Software\\Plex, Inc.\\Plex Media Server]\r\n\"A\"=\"b\"\r\n")
+	f.Add("Windows Registry Editor Version 5.00\r\n[HKEY_CURRENT_USER\\Software\\Plex, Inc.\\Plex Media Server\\..\\..\\Microsoft]\r\n")
+	dir := f.TempDir()
+	f.Fuzz(func(t *testing.T, body string) {
+		p := filepath.Join(dir, "x.reg")
+		os.WriteFile(p, []byte(body), 0644)
+		if validateReg(p) != nil {
+			return
+		}
+		key := strings.ToLower(`[HKEY_CURRENT_USER\` + regSubKey)
+		for _, l := range strings.Split(strings.ReplaceAll(body, "\r", ""), "\n")[1:] {
+			if strings.HasPrefix(l, "[") && !strings.HasPrefix(strings.ToLower(strings.TrimSpace(l)), key) {
+				t.Fatalf("accepted a section outside Plex: %q", l)
+			}
+		}
+	})
+}

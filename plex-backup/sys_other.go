@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"os/exec"
+	"syscall"
 )
 
 // Non-Windows builds exist only so the unit tests can run.
@@ -20,3 +21,5 @@ func alertBox(title, text string)         {}
 func hideChild(*exec.Cmd)                 {}
 func detachConsole()                      {}
 func openWindow(url string) error         { return errors.New("Windows only") }
+func plexForeign() bool                   { return false }
+func processAlive(pid int) bool           { return syscall.Kill(pid, 0) == nil }

@@ -110,10 +110,10 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
 <dialog id="dlgRestore" aria-labelledby="rT">
   <h2 id="rT">Restore</h2>
   <p>Puts the Plex settings and library from the backup onto this computer.</p>
-  <div class="warn">This overwrites the Plex settings and library on this computer. It cannot be undone.</div>
+  <div class="warn">This replaces the Plex settings and library on this computer. Plex is stopped first. The current Plex folder and settings are kept (the folder is renamed, not deleted), so the restore can be undone; if the restore fails, they are put back automatically. Free space for a second copy of the Plex folder is needed.</div>
   <div class="field"><label for="rVersion">Database version</label><select id="rVersion"></select></div>
   <label class="check"><input type="checkbox" id="rForce">Restore even if drive or version problems are found</label>
-  <label class="check"><input type="checkbox" id="rSure">I understand this overwrites Plex on this computer</label>
+  <label class="check"><input type="checkbox" id="rSure">I understand this replaces Plex on this computer</label>
   <div class="buttons"><button type="button" data-close>Cancel</button><button type="button" class="danger" id="rGo" disabled>Restore</button></div>
 </dialog>
 
@@ -196,10 +196,12 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
     var h = s.history || [];
     if (h.length) {
       text('lastV', niceDate(h[0].time));
-      text('lastS', h[0].ok ? 'Completed' : 'Failed'); cls('lastS', h[0].ok ? 'good' : 'bad');
+      text('lastS', !h[0].ok ? 'Failed' : h[0].verified ? 'Completed and verified' : 'Completed, not verified'); cls('lastS', !h[0].ok ? 'bad' : h[0].verified ? 'good' : '');
     } else { text('lastV', 'No backup yet'); text('lastS', 'Press "Back up now" to take the first one.'); cls('lastS'); }
     if (s.incomplete) { text('lastS', 'Last backup did not finish. Run it again.'); cls('lastS', 'bad'); }
-    if (s.schedule && s.schedule.next) {
+    if (s.schedule && s.schedule.otherExe) {
+      text('nextV', 'Check schedule'); text('nextS', 'The weekly task runs ' + s.schedule.otherExe + ', not this copy. Schedule it again in Settings.');
+    } else if (s.schedule && s.schedule.next) {
       text('nextV', niceDate(s.schedule.next)); text('nextS', 'Weekly, ' + s.schedule.day + ' ' + s.schedule.time + '. Catches up if missed.');
     } else if (s.schedule) { text('nextV', 'Scheduled'); text('nextS', 'A weekly task exists.'); }
     else { text('nextV', 'Not scheduled'); text('nextS', 'Set a weekly backup in Settings.'); }
@@ -213,8 +215,8 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
     h.forEach(function (r) {
       var tr = tb.insertRow();
       tr.insertCell().textContent = niceDate(r.time);
-      var c = tr.insertCell(); c.textContent = r.ok ? 'Completed' : 'Failed'; c.className = r.ok ? 'good' : 'bad';
-      tr.insertCell().textContent = r.ok ? '' : r.msg;
+      var c = tr.insertCell(); c.textContent = !r.ok ? 'Failed' : r.verified ? 'Verified' : 'Completed'; c.className = r.ok ? 'good' : 'bad';
+      tr.insertCell().textContent = r.ok && r.verified ? '' : r.msg;
     });
     if (s.jobRunning && !polling) { showJob(s.jobAction); }
   }
@@ -282,7 +284,10 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
 
   $('btnMove').onclick = function () { $('dlgMove').showModal(); };
   $('mCheck').onclick = function () { $('dlgMove').close(); start('check'); };
-  $('mFix').onclick = function () { $('dlgMove').close(); start('fix'); };
+  $('mFix').onclick = function () {
+    if (!confirm('Change drive letters?\n\nEach media drive that the check marked [!] is moved back to the letter it had when the backup was made. Only drives found by their serial number are changed; the Windows drive and drives whose letter is taken are left alone.\n\nPlex Backup must be running as administrator.')) { return; }
+    $('dlgMove').close(); start('fix', { confirm: true });
+  };
   $('mRestore').onclick = function () { $('dlgMove').close(); openRestore(); };
 
   // ---- folder picker ----
