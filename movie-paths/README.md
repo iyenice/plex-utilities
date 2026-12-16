@@ -21,6 +21,6 @@ One HTML file. Open it in a browser, sign in with Plex, and it lists every movie
 - Sort by title, year, size, best quality, disk or recently added; filter by disk; search title or path.
 - "Copy path" button on every file, or "Copy list" for the whole shown list (title, episode, resolution, size, path; tab-separated, pastes into Excel).
 
-Sign-in uses the Plex PIN flow on plex.tv; the page never sees your password and only talks to plex.tv and your own Plex servers. The sign-in is kept only for the browser tab. Read-only: it changes nothing on your server.
+Sign-in uses the Plex PIN flow on plex.tv; the page never sees your password and only talks to plex.tv and your own Plex servers. "Keep me signed in on this computer" (ticked by default) keeps the sign-in in the browser's local storage, so it is not asked again after closing the browser; Sign out removes it. Untick it to keep the sign-in only for the current tab. Note: browsers share one local storage between all pages opened from disk, so other local HTML files opened in the same browser could read the saved Plex sign-in. Read-only: it changes nothing on your server.
 
 Version 1.0.0.

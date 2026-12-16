@@ -105,6 +105,7 @@ details.eps summary:hover{color:var(--text)}
     <h2>Where are your movies and series?</h2>
     <p>Sign in with your Plex account to list every movie and series with the full path of each file, and see what you have more than once and on which disk.</p>
     <button class="btn primary big" id="login">Sign in with Plex</button>
+    <p class="small" style="margin-top:14px"><label style="cursor:pointer"><input type="checkbox" id="keep" checked style="accent-color:var(--accent)"> Keep me signed in on this computer</label></p>
     <p class="err" id="loginErr" hidden></p>
     <p class="small">Sign-in happens on plex.tv. This page never sees your password and talks only to Plex.</p>
   </section>
@@ -159,12 +160,14 @@ const T = window.__MP || {};                       // test hook: base URLs of a 
 const PLEXTV = T.plextv || 'https://plex.tv';
 const PRODUCT = 'Movie Paths';
 
-// The client id is not secret and is kept; the sign-in lives only in this tab,
-// because every page opened from disk shares one localStorage.
+// The client id is not secret and is kept. The sign-in is kept in localStorage
+// ("Keep me signed in", the default) so it survives closing the browser, or only
+// in this tab if that box is unticked. Sign out removes it from both.
 const mem = {};
 const local = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return mem[k] || null; } },
   set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch (e) {} },
+  del(k) { delete mem[k]; try { localStorage.removeItem(k); } catch (e) {} },
 };
 const tab = {
   get(k) { try { return sessionStorage.getItem(k); } catch (e) { return mem['t.' + k] || null; } },
@@ -176,7 +179,8 @@ if (!clientId) {
   clientId = 'movie-paths-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
   local.set('mp.clientId', clientId);
 }
-let token = tab.get('mp.token'), user = tab.get('mp.user') || '';
+let token = tab.get('mp.token') || local.get('mp.token'), user = tab.get('mp.user') || local.get('mp.user') || '';
+const saveAuth = (k, v) => { tab.set(k, v); if (local.get('mp.keep') === '1') local.set(k, v); };
 let movies = [], shows = [], kind = 'movies', filter = 'all', loginRun = 0, scanRun = 0, scanning = false;
 
 async function plex(url, params, opt = {}) {
@@ -219,13 +223,13 @@ async function login() {
     let got;
     try { got = await plex(`${PLEXTV}/api/v2/pins/${pin.id}`, {code: pin.code}); }
     catch (e) { if (e.status === 404) break; continue; }
-    if (got.authToken) { token = got.authToken; tab.set('mp.token', token); loginRun++; start(); return; }
+    if (got.authToken) { token = got.authToken; local.set('mp.keep', $('keep').checked ? '1' : '0'); saveAuth('mp.token', token); loginRun++; start(); return; }
   }
   if (run === loginRun) { loginRun++; signedOut("Sign-in wasn't finished in time. Try again."); }
 }
 function signedOut(msg) {
   scanRun++; scanning = false; token = null; user = ''; movies = []; shows = [];
-  tab.del('mp.token'); tab.del('mp.user');
+  tab.del('mp.token'); tab.del('mp.user'); local.del('mp.token'); local.del('mp.user');
   $('who').hidden = true;
   $('loginErr').hidden = !msg; $('loginErr').textContent = msg || '';
   view('vSignedOut');
@@ -235,7 +239,7 @@ async function start() {
   scan();
   try {
     const u = await plex(PLEXTV + '/api/v2/user', {'X-Plex-Token': token});
-    user = u.title || u.username || u.email || ''; tab.set('mp.user', user); $('user').textContent = user;
+    user = u.title || u.username || u.email || ''; saveAuth('mp.user', user); $('user').textContent = user;
   } catch (e) { if (e.status === 401) signedOut('Plex no longer accepts the saved sign-in. Please sign in again.'); }
 }
 
@@ -598,6 +602,7 @@ $('copy').addEventListener('click', () => {
   const lines = shown().flatMap(m => m.files.filter(only).map(f => [`${m.title}${m.year ? ' (' + m.year + ')' : ''}`, ...(f.ep ? [f.ep.code, f.ep.title] : []), f.res.label, size(f.size), f.path].join('\t')));
   copyText(lines.join('\n'), lines.length ? `Copied ${lines.length} files` : 'Nothing to copy');
 });
+$('keep').checked = local.get('mp.keep') !== '0';
 if (token) start(); else view('vSignedOut');
 </script>
 </body>
