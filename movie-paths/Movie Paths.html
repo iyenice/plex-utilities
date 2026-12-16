@@ -68,7 +68,7 @@ h1{font-size:17px;font-weight:650;margin:0}
 .disk h2 small{color:var(--dim);font-weight:400;font-size:13px}
 .ftitle{display:block;font:600 14px "Segoe UI",system-ui,sans-serif;color:var(--text);margin-bottom:1px}
 .info{white-space:normal;max-width:330px}
-.kind{display:inline-flex;margin-top:22px}
+.kind{display:flex;flex-wrap:wrap;margin-top:22px;width:fit-content;max-width:100%}
 .kind button{font-size:14.5px;padding:7px 16px;font-weight:600}
 .stats{margin-top:14px}
 .sub{color:var(--dim);font-size:13px;margin:-2px 0 4px}
@@ -195,7 +195,7 @@ if (!clientId) {
 }
 let token = tab.get('mp.token') || local.get('mp.token'), user = tab.get('mp.user') || local.get('mp.user') || '';
 const saveAuth = (k, v) => { tab.set(k, v); if (local.get('mp.keep') === '1') local.set(k, v); };
-let libsRead = [], movies = [], shows = [], music = [], kind = 'movies', filter = 'all', loginRun = 0, scanRun = 0, scanning = false;
+let libsRead = [], movies = [], shows = [], music = [], kind = 'movies', curLib = '', filter = 'all', loginRun = 0, scanRun = 0, scanning = false;
 
 async function plex(url, params, opt = {}) {
   const q = new URLSearchParams({'X-Plex-Product': PRODUCT, 'X-Plex-Version': '1.0', 'X-Plex-Client-Identifier': clientId,
@@ -242,7 +242,7 @@ async function login() {
   if (run === loginRun) { loginRun++; signedOut("Sign-in wasn't finished in time. Try again."); }
 }
 function signedOut(msg) {
-  scanRun++; scanning = false; token = null; user = ''; movies = []; shows = []; music = [];
+  scanRun++; scanning = false; token = null; user = ''; movies = []; shows = []; music = []; curLib = ''; libsRead = [];
   tab.del('mp.token'); tab.del('mp.user'); local.del('mp.token'); local.del('mp.user');
   $('who').hidden = true;
   $('loginErr').hidden = !msg; $('loginErr').textContent = msg || '';
@@ -502,7 +502,8 @@ async function scan() {
     if (!res || run !== scanRun) return;
     movies = res.list; shows = res.shows; music = res.music; filter = 'all'; libsRead = res.libs;
     renderLibs();
-    if (!items().length) kind = movies.length ? 'movies' : shows.length ? 'shows' : music.length ? 'music' : 'movies';
+    const libs = tabs();
+    if (!libs.some(l => l.key === curLib)) { const first = libs.find(l => l.n) || libs[0]; if (first) { curLib = first.key; kind = first.kind; } }
     $('when').textContent = 'Read ' + new Date().toLocaleString([], {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'});
     $('notes').hidden = !res.notes.length; $('notes').textContent = res.notes.join(' ');
     fillDisks(); render(); view('vResults');
@@ -529,7 +530,17 @@ const KINDS = {
 };
 const K = () => KINDS[kind];
 const nItems = n => `${n} ${n === 1 ? K().one : K().many}`;
-const items = () => kind === 'shows' ? shows : kind === 'music' ? music : movies;
+const base = k => k === 'shows' ? shows : k === 'music' ? music : movies;
+const KIND_OF = {movie: 'movies', show: 'shows', artist: 'music'};
+// The top bar has one tab per Plex library, in the server's order. A title shown in a
+// library tab keeps all its copies, including copies that live in other libraries.
+const inLib = (m, key) => m.files.some(f => libKey(f) === key);
+const items = () => curLib ? base(kind).filter(m => inLib(m, curLib)) : base(kind);
+function tabs() {
+  const read = libsRead.filter(l => !l.skipped && KIND_OF[l.type]), servers = new Set(read.map(l => l.server)).size > 1;
+  return read.map(l => { const key = l.server + '|' + l.title, k = KIND_OF[l.type];
+    return {key, kind: k, label: l.title + (servers ? ' · ' + l.server : ''), n: base(k).filter(m => inLib(m, key)).length}; });
+}
 // One choice at a time. For series the test is applied to each episode.
 const FILTERS = [
   {k: 'all', l: 'All', fn: null, hint: 'Everything, with the full path of every file.'},
@@ -544,6 +555,7 @@ const F = () => FILTERS.find(f => f.k === filter) || FILTERS[0];
 const hits = (o, fn) => kind !== 'movies' ? o.episodes.filter(fn) : (fn(o) ? [o] : []);
 const libKey = f => f.server + '|' + f.library;
 function fillLibs() {
+  $('lib').hidden = true; return;
   const fs = items().flatMap(m => m.files), servers = new Set(fs.map(f => f.server)).size > 1;
   const libs = [...new Map(fs.map(f => [libKey(f), servers ? `${f.library} · ${f.server}` : f.library])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const keep = $('lib').value;
@@ -625,8 +637,7 @@ function epRows(sh, multiLib) {
 function render() {
   const all = items(), shw = kind !== 'movies', k = K();
   const files = all.reduce((t, m) => t + m.files.length, 0), dups = all.filter(m => m.copies > 1);
-  $('kind').innerHTML = [['movies', movies], ['shows', shows], ['music', music]].filter(([k, a]) => a.length || k === kind).map(([k, a]) => [k, KINDS[k].label, a.length]).map(([k, l, n]) =>
-    `<button data-k="${k}" aria-pressed="${kind === k}">${l}<em>${n}</em></button>`).join('');
+  $('kind').innerHTML = tabs().map(t => `<button data-lib="${esc(t.key)}" aria-pressed="${curLib === t.key}" title="${esc(KINDS[t.kind].label)} library">${esc(t.label)}<em>${t.n}</em></button>`).join('');
   $('nMovies').textContent = all.length; $('lMovies').textContent = all.length === 1 ? k.one : k.many;
   $('nFiles').textContent = shw ? all.reduce((t, s) => t + s.episodes.length, 0) : files; $('lFiles').textContent = shw ? `${k.sub}s in ${files} files` : 'files';
   $('nDups').textContent = shw ? all.reduce((t, s) => t + s.dupEps.length, 0) : dups.length; $('lDups').textContent = `${shw ? k.sub + 's' : k.many} with more than one copy`;
@@ -682,7 +693,7 @@ $('logout').addEventListener('click', () => signedOut());
 $('rescan').addEventListener('click', scan);
 $('retry').addEventListener('click', scan);
 $('seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; render(); } });
-$('kind').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.k !== kind) { kind = b.dataset.k; filter = 'all'; $('lib').value = ''; fillDisks(); render(); } });
+$('kind').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.lib !== curLib) { const t = tabs().find(x => x.key === b.dataset.lib); curLib = t.key; kind = t.kind; filter = 'all'; $('q').value = ''; fillDisks(); render(); window.scrollTo(0, 0); } });
 $('list').addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('details.eps') && d.open && !d.querySelector('.file')) d.insertAdjacentHTML('beforeend', epRows(cur[+d.dataset.i], curMultiLib)); }, true);
 for (const id of ['q', 'disk', 'sort', 'lib']) $(id).addEventListener(id === 'q' ? 'input' : 'change', render);
 $('list').addEventListener('click', e => { const b = e.target.closest('button.copy1'); if (b) copyText(b.dataset.path, 'Path copied'); });
