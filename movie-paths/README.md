@@ -1,6 +1,6 @@
 # Movie Paths
 
-One HTML file. Open it in a browser, sign in with Plex, and it lists every movie and every series with the full path of each file. A **Movies / Series / Music** switch at the top picks the section. Every Movie, TV and Music library on every server you can reach is read (anime, documentaries, home videos and so on are Movie or TV libraries in Plex). Photo libraries are not read. A **Library** dropdown limits the list to one library, for example "Anime Movies".
+One HTML file. Open it in a browser, sign in with Plex, and it lists every movie and every series with the full path of each file. A **Movies / Series / Music** switch at the top picks the section. Every Movie, TV and Music library on every server you can reach is read (anime, documentaries, home videos and so on are Movie or TV libraries in Plex). Photo libraries and playlists are not read. Under the date of the last scan, "Read N libraries" opens a list of every library with the number of items read and the number Plex says it holds, so you can check nothing was missed; paging continues to the end even if Plex sends no total. A **Library** dropdown limits the list to one library, for example "Anime Movies".
 
 ## Movies
 

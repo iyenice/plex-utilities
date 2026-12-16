@@ -88,6 +88,10 @@ details.eps summary:hover{color:var(--text)}
 .res.rx{background:none;border:1px dashed #4a515c;color:var(--dim);font-weight:600}
 .file.extra .path{color:var(--dim)}
 .itag.xtag{color:var(--dim);border-color:#4a515c}
+.libs{margin:0 0 10px}
+.librow{display:grid;grid-template-columns:1fr auto;gap:10px;font-size:13px;padding:3px 0;border-bottom:1px solid var(--line)}
+.librow span:last-child{color:var(--dim);text-align:right}
+.librow.warn span:last-child{color:var(--bad)}
 .ephead{margin:8px 0 0;font-size:13.5px;font-weight:600;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .empty{color:var(--dim);text-align:center;padding:46px 0}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 15px;border-radius:8px;font-size:13.5px;opacity:0;pointer-events:none;transition:opacity .2s}
@@ -157,6 +161,7 @@ h1{white-space:nowrap}
       <button class="btn" id="copy">Copy list</button>
     </div>
     <p class="meta" id="when"></p>
+    <details class="eps libs" id="libs"><summary id="libsSum"></summary><div id="libsList"></div></details>
     <div id="list"></div>
   </section>
 </main>
@@ -190,7 +195,7 @@ if (!clientId) {
 }
 let token = tab.get('mp.token') || local.get('mp.token'), user = tab.get('mp.user') || local.get('mp.user') || '';
 const saveAuth = (k, v) => { tab.set(k, v); if (local.get('mp.keep') === '1') local.set(k, v); };
-let movies = [], shows = [], music = [], kind = 'movies', filter = 'all', loginRun = 0, scanRun = 0, scanning = false;
+let libsRead = [], movies = [], shows = [], music = [], kind = 'movies', filter = 'all', loginRun = 0, scanRun = 0, scanning = false;
 
 async function plex(url, params, opt = {}) {
   const q = new URLSearchParams({'X-Plex-Product': PRODUCT, 'X-Plex-Version': '1.0', 'X-Plex-Client-Identifier': clientId,
@@ -443,7 +448,7 @@ function buildShows(items, isMusic) {
 }
 
 async function scanAll(alive) {
-  const notes = [], items = [], epItems = [], trackItems = [];
+  const notes = [], items = [], epItems = [], trackItems = [], libs = [];
   const servers = (await plex(PLEXTV + '/api/v2/resources', {'X-Plex-Token': token, includeHttps: 1, includeRelay: 1}))
     .filter(r => String(r.provides || '').split(',').map(s => s.trim()).includes('server'))
     .sort((a, b) => (b.owned ? 1 : 0) - (a.owned ? 1 : 0));
@@ -456,27 +461,35 @@ async function scanAll(alive) {
     reached++;
     const auth = {'X-Plex-Token': srv.accessToken};
     let sections;
-    try { sections = ((await plex(base + '/library/sections', auth)).MediaContainer.Directory || []).filter(d => d.type === 'movie' || d.type === 'show' || d.type === 'artist'); }
+    try { sections = (await plex(base + '/library/sections', auth)).MediaContainer.Directory || []; }
     catch (e) { notes.push(`Couldn't list libraries on ${srv.name}: ${e.message}.`); continue; }
+    for (const sec of sections.filter(d => !['movie', 'show', 'artist'].includes(d.type)))
+      libs.push({server: srv.name, title: sec.title, type: sec.type, skipped: true});
+    sections = sections.filter(d => ['movie', 'show', 'artist'].includes(d.type));
     for (const sec of sections) {
       if (!alive()) return null;
       const at = `${base}/library/sections/${encodeURIComponent(sec.key)}/all`, isShow = sec.type === 'show', isMusic = sec.type === 'artist', what = isShow ? 'episodes' : isMusic ? 'tracks' : 'movies';
+      const lib = {server: srv.name, title: sec.title, type: sec.type, what, read: 0, total: null};
+      libs.push(lib);
       try {
-        for (let start = 0; start < 1000000;) {
+        for (let start = 0; start < 5000000;) {
           $('phase').textContent = `Reading ${sec.title} on ${srv.name}… ${start} ${what}`;
           const c = (await plex(at, {...auth, type: isShow ? 4 : isMusic ? 10 : 1, includeGuids: 1, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': 500,
             excludeElements: 'Role,Director,Writer,Genre,Country,Collection,Similar', excludeFields: 'summary,tagline,thumb,art'}, {timeout: 120000})).MediaContainer || {};
           const got = c.Metadata || [];
           for (const it of got) (isShow ? epItems : isMusic ? trackItems : items).push({...it, server: srv.name, library: sec.title});
-          start += got.length;
+          start += got.length; lib.read = start;
           const total = num(c.totalSize);
-          if (!got.length || total === null || start >= total) break;
+          if (total !== null) lib.total = total;
+          // keep paging until Plex returns an empty or short page, even if it sends no total
+          if (!got.length || (total !== null ? start >= total : got.length < 500)) break;
         }
-      } catch (e) { notes.push(`Couldn't read library ${sec.title}: ${e.message}.`); }
+      } catch (e) { lib.error = e.message; notes.push(`Couldn't finish library ${sec.title} (read ${lib.read}): ${e.message}.`); }
+      if (!lib.error && lib.total !== null && lib.read < lib.total) notes.push(`Library ${sec.title} on ${srv.name}: read ${lib.read} of ${lib.total} ${what}.`);
     }
   }
   if (!reached) throw new Error("Couldn't reach your Plex server. Check that it is running and this computer is online.");
-  return {list: buildMovies(items), shows: buildShows(epItems), music: buildShows(trackItems, true), notes};
+  return {list: buildMovies(items), shows: buildShows(epItems), music: buildShows(trackItems, true), notes, libs};
 }
 
 async function scan() {
@@ -487,7 +500,8 @@ async function scan() {
   try {
     const res = await scanAll(() => run === scanRun);
     if (!res || run !== scanRun) return;
-    movies = res.list; shows = res.shows; music = res.music; filter = 'all';
+    movies = res.list; shows = res.shows; music = res.music; filter = 'all'; libsRead = res.libs;
+    renderLibs();
     if (!items().length) kind = movies.length ? 'movies' : shows.length ? 'shows' : music.length ? 'music' : 'movies';
     $('when').textContent = 'Read ' + new Date().toLocaleString([], {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'});
     $('notes').hidden = !res.notes.length; $('notes').textContent = res.notes.join(' ');
@@ -536,6 +550,18 @@ function fillLibs() {
   $('lib').innerHTML = '<option value="">All libraries</option>' + libs.map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('');
   $('lib').value = libs.some(([k]) => k === keep) ? keep : '';
   $('lib').hidden = libs.length < 2;
+}
+const TYPE = {movie: 'Movies', show: 'TV', artist: 'Music', photo: 'Photos'};
+function renderLibs() {
+  const read = libsRead.filter(l => !l.skipped), servers = new Set(libsRead.map(l => l.server)).size;
+  const bad = read.filter(l => l.error || (l.total !== null && l.read < l.total));
+  $('libsSum').textContent = `Read ${pl(read.length, 'library')} on ${pl(servers, 'server')}` + (bad.length ? ` · ${bad.length} incomplete` : ' · all complete') + ' (details)';
+  $('libsSum').textContent = $('libsSum').textContent.replace('librarys', 'libraries');
+  $('libsList').innerHTML = libsRead.map(l => {
+    const warn = l.error || (!l.skipped && l.total !== null && l.read < l.total);
+    const status = l.skipped ? `${TYPE[l.type] || l.type} library, not read` : l.error ? `stopped after ${l.read}: ${l.error}` : l.total !== null ? `${l.read} of ${l.total} ${l.what}` : `${l.read} ${l.what}`;
+    return `<div class="librow${warn ? ' warn' : ''}"><span>${esc(l.title)}${servers > 1 ? ` <small style="color:var(--dim)">· ${esc(l.server)}</small>` : ''} <small style="color:var(--dim)">${esc(TYPE[l.type] || l.type)}</small></span><span>${esc(status)}</span></div>`;
+  }).join('');
 }
 function fillDisks() {
   fillLibs();
