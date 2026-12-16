@@ -92,6 +92,7 @@ details.eps summary:hover{color:var(--text)}
 .librow{display:grid;grid-template-columns:1fr auto;gap:10px;font-size:13px;padding:3px 0;border-bottom:1px solid var(--line)}
 .librow span:last-child{color:var(--dim);text-align:right}
 .librow.warn span:last-child{color:var(--bad)}
+.dup.sep{background:none;color:var(--dim);border-color:#4a515c}
 .ephead{margin:8px 0 0;font-size:13.5px;font-weight:600;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .empty{color:var(--dim);text-align:center;padding:46px 0}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 15px;border-radius:8px;font-size:13.5px;opacity:0;pointer-events:none;transition:opacity .2s}
@@ -352,17 +353,36 @@ function markExtras(o, files) {
   }
   if (files.length && files.every(f => f.extra)) files.forEach(f => { f.extra = ''; });
 }
+const close = (a, b) => !a || !b || Math.abs(a - b) <= Math.max(5 * 60000, 0.07 * Math.max(a, b));
+// "Set 1", "Part 2", "CD1", "Night 2", "Vol. II" in a file name -> "set1", "part2"...
+function sepOf(p) {
+  const m = /\b(set|part|pt|vol(?:ume)?|night|day|show|episode|ep)[ ._-]*(\d+|[ivx]+)\b/i.exec(p.split(/[\\/]/).pop());
+  return m ? m[1].toLowerCase().replace(/^pt$/, 'part').replace(/^volume$/, 'vol') + m[2].toLowerCase() : '';
+}
 function finish(o, files) {
   markExtras(o, files);
   files.sort((a, b) => !!a.extra - !!b.extra || b.res.rank - a.res.rank || a.path.localeCompare(b.path));
   const main = files.filter(f => !f.extra), first = main.filter(f => !f.part || f.part.startsWith('part 1 '));
   o.extras = files.length - main.length;
-  o.copies = new Set(first.map(f => f.path)).size;
+  // Plex sometimes files different videos under one title (Set 1 / Set 2, two
+  // concerts). Files only count as copies of each other when their lengths match
+  // (within 5 minutes or 7%) and their names don't say a different set or part.
+  const clusters = [];
+  for (const f of [...first].sort((a, b) => (b.duration || 0) - (a.duration || 0))) {
+    const sep = sepOf(f.path);
+    let c = clusters.find(c => close(c.ref, f.duration) && (!c.sep || !sep || c.sep === sep));
+    if (!c) { c = {ref: f.duration || 0, sep, files: []}; clusters.push(c); }
+    c.files.push(f);
+  }
+  o.parts = clusters.length;
+  for (const f of main) f.separate = clusters.length > 1;
+  const dupe = clusters.filter(c => new Set(c.files.map(f => f.path)).size > 1);
+  o.copies = Math.max(clusters.length ? 1 : 0, ...clusters.map(c => new Set(c.files.map(f => f.path)).size));
   o.size = files.reduce((t, f) => t + f.size, 0);
   o.best = main.length ? main[0].res.rank : 0;
-  o.disks = [...new Set(main.map(f => diskOf(f.path) || '?'))].sort();
-  o.split = o.copies > 1 && o.disks.length > 1;
-  o.mixed = o.copies > 1 && new Set(first.map(f => f.res.label)).size > 1;
+  o.disks = [...new Set((dupe.length ? dupe.flatMap(c => c.files) : main).map(f => diskOf(f.path) || '?'))].sort();
+  o.split = dupe.some(c => new Set(c.files.map(f => diskOf(f.path) || '?')).size > 1);
+  o.mixed = dupe.some(c => new Set(c.files.map(f => f.res.label)).size > 1);
   // Identical: two copies with exactly the same size in bytes and the same length.
   // Plex gives no file hash, so this is the closest check available without reading the files.
   const groups = new Map();
@@ -548,6 +568,7 @@ const FILTERS = [
   {k: 'ident', l: 'Identical', fn: o => !!o.ident, hint: 'The same file twice: exactly the same size and length. Files with the same letter (A, B) match each other. Safest to delete one.'},
   {k: 'quality', l: 'Different quality', fn: o => o.mixed, hint: 'The same title in different resolutions, e.g. 1080p and 4K.'},
   {k: 'split', l: 'On different disks', fn: o => o.split, hint: 'The copies are spread over more than one disk.'},
+  {k: 'mixed', l: 'Mixed-up titles', fn: o => o.parts > 1, hint: 'Plex has put different videos (different length, or Set 1 / Set 2) under one title. They are not copies. To fix it in Plex: open the title, ··· menu, Split.'},
   {k: 'extras', l: 'With extras', fn: o => o.extras > 0, hint: 'Titles with bonus material (making-of, trailers, featurettes) that Plex keeps with them. Extras are shown but never counted as copies.'},
   {k: 'disks', l: 'By disk', fn: null, hint: 'Every file grouped under the disk it is on, with totals per disk.'},
 ];
@@ -609,7 +630,7 @@ function pathHtml(p) {
   return `${d ? `<b>${esc(d)}</b>${esc(p.slice(d.length))}` : esc(p)}<button class="copy1" data-path="${esc(p)}" title="Copy the full path">Copy path</button>`;
 }
 function fileRow(f, multiLib, label) {
-  return `<div class="file${f.extra ? ' extra' : ''}"><span class="res ${f.extra ? 'rx' : f.res.rank === 4 ? 'r4k' : ''}" title="${f.extra ? esc(f.res.label) : ''}">${f.extra ? 'Extra' : esc(f.res.label)}</span><span class="path">${label ? `<span class="ftitle">${esc(label)}</span>` : ''}${pathHtml(f.path)}${f.extra ? `<span class="itag xtag" title="Bonus material Plex keeps with this title (not counted as a copy)">${esc(f.extra)}</span>` : ''}${f.ident ? `<span class="itag" title="Same size in bytes and same length as the other file with this tag">${esc(f.ident)}</span>` : ''}</span><span class="info">${esc(details(f, multiLib))}</span></div>`;
+  return `<div class="file${f.extra ? ' extra' : ''}"><span class="res ${f.extra ? 'rx' : f.res.rank === 4 ? 'r4k' : ''}" title="${f.extra ? esc(f.res.label) : ''}">${f.extra ? 'Extra' : esc(f.res.label)}</span><span class="path">${label ? `<span class="ftitle">${esc(label)}</span>` : ''}${pathHtml(f.path)}${f.separate && !f.extra ? '<span class="itag xtag" title="Different length or a different set/part than the other file: a separate video, not a copy">separate video</span>' : ''}${f.extra ? `<span class="itag xtag" title="Bonus material Plex keeps with this title (not counted as a copy)">${esc(f.extra)}</span>` : ''}${f.ident ? `<span class="itag" title="Same size in bytes and same length as the other file with this tag">${esc(f.ident)}</span>` : ''}</span><span class="info">${esc(details(f, multiLib))}</span></div>`;
 }
 const seasonsText = set => { const a = [...set].sort((x, y) => x - y), w = K().grp; if (w === 'disc' && a.length < 2) return ''; return !a.length ? '' : a.length === 1 ? `${w} ${a[0]}` : a.every((v, i) => !i || v === a[i - 1] + 1) ? `${w}s ${a[0]}–${a[a.length - 1]}` : `${w}s ${a.join(', ')}`; };
 function folderRow(g, multiLib) {
@@ -675,7 +696,7 @@ function render() {
     }).join('') || none;
     return;
   }
-  $('list').innerHTML = list.slice(0, 2000).map((m, i) => shw ? showCard(m, i, multiLib, false) : `<article class="movie"><h3>${esc(m.title)}${m.year ? ` <small>${m.year}</small>` : ''}${m.copies > 1 ? `<span class="dup">${m.copies} copies</span>` : ''}${splitBadge(m)}${identBadge(m)}</h3>${
+  $('list').innerHTML = list.slice(0, 2000).map((m, i) => shw ? showCard(m, i, multiLib, false) : `<article class="movie"><h3>${esc(m.title)}${m.year ? ` <small>${m.year}</small>` : ''}${m.copies > 1 ? `<span class="dup">${m.copies} copies</span>` : ''}${m.parts > 1 ? `<span class="dup sep" title="Plex keeps these under one title, but their lengths or names differ: they are different videos, not copies">${m.parts} separate videos</span>` : ''}${splitBadge(m)}${identBadge(m)}</h3>${
     m.files.map(f => fileRow(f, multiLib)).join('')}</article>`).join('') || none;
   if (list.length > 2000) $('list').insertAdjacentHTML('beforeend', `<p class="empty">Showing the first 2000 of ${list.length}. Search or filter to narrow it down.</p>`);
 }
