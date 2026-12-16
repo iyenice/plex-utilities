@@ -61,8 +61,8 @@ h1{font-size:17px;font-weight:650;margin:0}
 .path{font:13px/1.4 Consolas,"Cascadia Mono",monospace;overflow-wrap:anywhere;color:#d6dae0}
 .path b{color:var(--accent);font-weight:600}
 .info{color:var(--dim);font-size:12.5px;white-space:nowrap;text-align:right}
-.copy1{background:none;border:0;color:var(--dim);font-size:12px;text-decoration:underline;text-underline-offset:3px;padding:0 0 0 8px}
-.copy1:hover{color:var(--text)}
+.copy1{font:600 11.5px "Segoe UI",system-ui,sans-serif;background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:2px 8px;margin-left:8px;vertical-align:1px;white-space:nowrap}
+.copy1:hover{border-color:var(--accent);color:var(--accent)}
 .disk{margin-top:18px}
 .disk h2{font-size:16px;margin:0 0 6px;padding:8px 0;border-bottom:1px solid var(--line);color:var(--accent)}
 .disk h2 small{color:var(--dim);font-weight:400;font-size:13px}
@@ -329,15 +329,18 @@ function finish(o, files) {
     groups.get(k).push(f);
   }
   o.ident = null;
-  for (const g of groups.values()) {
-    const paths = new Set(g.map(f => f.path));
-    if (paths.size < 2) continue;
-    for (const f of g) f.ident = true;
+  const sets = [...groups.values()].filter(g => new Set(g.map(f => f.path)).size > 1);
+  sets.forEach((g, i) => {
+    const disks = new Set(g.map(f => diskOf(f.path) || '?'));
+    for (const f of g) f.ident = (sets.length > 1 ? 'identical ' + 'ABCDEFGHIJ'[i % 10] : 'identical') + (disks.size > 1 ? '' : ' · same disk');
+  });
+  for (const g of sets) {
     const disks = new Set(g.map(f => diskOf(f.path) || '?'));
     o.ident = disks.size > 1 ? 'other' : (o.ident || 'same');
+    o.identSets = sets.length;
   }
 }
-const identBadge = o => o.ident ? `<span class="dup same" title="Same size in bytes and same length: very likely the same file">identical copy · ${o.ident === 'other' ? 'other disk' : 'same disk'}</span>` : '';
+const identBadge = o => o.ident ? `<span class="dup same" title="Same size in bytes and same length: very likely the same file">${o.identSets > 1 ? o.identSets + ' identical pairs' : 'identical copy'} · ${o.ident === 'other' ? 'other disk' : 'same disk'}</span>` : '';
 const splitBadge = o => o.split ? `<span class="dup split" title="The copies are on different disks">on ${esc(o.disks.join(' + '))}</span>` : '';
 const dirOf = p => p.replace(/[\\/][^\\/]*$/, '');
 // the show's own folder: one level up from a "Season 1" / "S01" / "Specials" folder
@@ -490,10 +493,10 @@ function shown() {
 }
 function pathHtml(p) {
   const d = diskOf(p);
-  return `${d ? `<b>${esc(d)}</b>${esc(p.slice(d.length))}` : esc(p)}<button class="copy1" data-path="${esc(p)}">copy</button>`;
+  return `${d ? `<b>${esc(d)}</b>${esc(p.slice(d.length))}` : esc(p)}<button class="copy1" data-path="${esc(p)}" title="Copy the full path">Copy path</button>`;
 }
 function fileRow(f, multiLib, label) {
-  return `<div class="file"><span class="res ${f.res.rank === 4 ? 'r4k' : ''}">${esc(f.res.label)}</span><span class="path">${label ? `<span class="ftitle">${esc(label)}</span>` : ''}${pathHtml(f.path)}${f.ident ? '<span class="itag" title="Same size in bytes and same length as another copy">identical</span>' : ''}</span><span class="info">${esc(details(f, multiLib))}</span></div>`;
+  return `<div class="file"><span class="res ${f.res.rank === 4 ? 'r4k' : ''}">${esc(f.res.label)}</span><span class="path">${label ? `<span class="ftitle">${esc(label)}</span>` : ''}${pathHtml(f.path)}${f.ident ? `<span class="itag" title="Same size in bytes and same length as the other file with this tag">${esc(f.ident)}</span>` : ''}</span><span class="info">${esc(details(f, multiLib))}</span></div>`;
 }
 const seasonsText = set => { const a = [...set].sort((x, y) => x - y); return !a.length ? '' : a.length === 1 ? `season ${a[0]}` : a.every((v, i) => !i || v === a[i - 1] + 1) ? `seasons ${a[0]}–${a[a.length - 1]}` : `seasons ${a.join(', ')}`; };
 function folderRow(g, multiLib) {

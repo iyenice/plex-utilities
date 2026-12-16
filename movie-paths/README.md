@@ -17,9 +17,9 @@ One HTML file. Open it in a browser, sign in with Plex, and it lists every movie
 ## Both sections
 
 - **Other copy on another disk** (checkbox): highlights in red, and filters to, movies or episodes whose copies are on different disks ("on D:\ + E:\").
-- **Identical copies** (checkbox): highlights in blue, and filters to, copies with exactly the same size in bytes and the same length, marked "identical copy · same disk" or "· other disk". Plex gives no file hash, so this is a very strong match but not a byte-by-byte comparison.
+- **Identical copies** (checkbox): highlights in blue, and filters to, copies with exactly the same size in bytes and the same length, marked "identical copy · same disk" or "· other disk". When a movie has several identical pairs, each file is tagged "identical A", "identical B" so you can see which file matches which. Plex gives no file hash, so this is a very strong match but not a byte-by-byte comparison.
 - Sort by title, year, size, best quality, disk or recently added; filter by disk; search title or path.
-- Copy a single path, or the whole shown list (title, episode, resolution, size, path; tab-separated, pastes into Excel).
+- "Copy path" button on every file, or "Copy list" for the whole shown list (title, episode, resolution, size, path; tab-separated, pastes into Excel).
 
 Sign-in uses the Plex PIN flow on plex.tv; the page never sees your password and only talks to plex.tv and your own Plex servers. The sign-in is kept only for the browser tab. Read-only: it changes nothing on your server.
 
