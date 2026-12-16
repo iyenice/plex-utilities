@@ -16,6 +16,8 @@ One HTML file. Open it in a browser, sign in with Plex, and it lists every movie
 
 ## Both sections
 
+- **Other copy on another disk** (checkbox): highlights in red, and filters to, movies or episodes whose copies are on different disks ("on D:\ + E:\").
+- **Identical copies** (checkbox): highlights in blue, and filters to, copies with exactly the same size in bytes and the same length, marked "identical copy · same disk" or "· other disk". Plex gives no file hash, so this is a very strong match but not a byte-by-byte comparison.
 - Sort by title, year, size, best quality, disk or recently added; filter by disk; search title or path.
 - Copy a single path, or the whole shown list (title, episode, resolution, size, path; tab-separated, pastes into Excel).
 
