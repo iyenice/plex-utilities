@@ -27,6 +27,8 @@ One row of choices, pick one (each shows a count and a one-line explanation):
 
 For series these are checked per episode, and only the matching episodes are listed.
 
+**Extras.** When a making-of, trailer, featurette, deleted scene, interview, sample and so on sits next to a movie, Plex often files it as a second version of that movie. Movie Paths marks such files "Extra" (by file name, or when the file is less than 60% as long as the main file) and lists them last. They are not counted as copies, so they never show up under More than one copy, Identical, Different quality or On different disks. A name word that is also in the movie's title (e.g. "The Interview") does not count.
+
 - Filter by disk, sort by title, year, size, best quality, disk or recently added, and search title or path.
 - "Copy path" button on every file, or "Copy list" for the whole shown list (title, episode, resolution, size, path; tab-separated, pastes into Excel).
 

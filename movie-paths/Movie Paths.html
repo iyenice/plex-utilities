@@ -85,6 +85,9 @@ details.eps summary:hover{color:var(--text)}
 .seg.show button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);font-weight:600}
 .seg.show button.zero{opacity:.45}
 .hint{color:var(--dim);font-size:13px;margin:2px 0 12px;min-height:1.4em}
+.res.rx{background:none;border:1px dashed #4a515c;color:var(--dim);font-weight:600}
+.file.extra .path{color:var(--dim)}
+.itag.xtag{color:var(--dim);border-color:#4a515c}
 .ephead{margin:8px 0 0;font-size:13.5px;font-weight:600;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .empty{color:var(--dim);text-align:center;padding:46px 0}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 15px;border-radius:8px;font-size:13.5px;opacity:0;pointer-events:none;transition:opacity .2s}
@@ -320,19 +323,36 @@ function filesOf(it) {
   return out;
 }
 // copies = how many separate versions (a movie split in CD1/CD2 is one copy)
+// Extras (making-of, trailers, featurettes...) that Plex merged into the title as a
+// "version": found by name, or by being much shorter than the main file.
+const EXTRA = /\b(making[ ._-]?of|behind[ ._-]?the[ ._-]?scenes|featurettes?|deleted[ ._-]?scenes?|interviews?|trailers?|teaser|bonus|extras?|bloopers?|gag[ ._-]?reel|sample|promo)\b|-(behindthescenes|deleted|featurette|interview|scene|short|trailer|other)$/i;
+function markExtras(o, files) {
+  const longest = Math.max(0, ...files.map(f => f.duration || 0));
+  const title = (o.title || '').toLowerCase();
+  for (const f of files) {
+    const name = f.path.split(/[\\/]/).pop().replace(/\.[^.]*$/, '');
+    const m = EXTRA.exec(name);
+    const byName = m && !title.includes(m[0].replace(/^-/, '').toLowerCase());
+    const short = longest && f.duration && !f.part && f.duration < longest * 0.6;
+    f.extra = byName ? 'extra' : short ? 'extra (much shorter)' : '';
+  }
+  if (files.length && files.every(f => f.extra)) files.forEach(f => { f.extra = ''; });
+}
 function finish(o, files) {
-  files.sort((a, b) => b.res.rank - a.res.rank || a.path.localeCompare(b.path));
-  o.copies = new Set(files.filter(f => !f.part || f.part.startsWith('part 1 ')).map(f => f.path)).size;
+  markExtras(o, files);
+  files.sort((a, b) => !!a.extra - !!b.extra || b.res.rank - a.res.rank || a.path.localeCompare(b.path));
+  const main = files.filter(f => !f.extra), first = main.filter(f => !f.part || f.part.startsWith('part 1 '));
+  o.extras = files.length - main.length;
+  o.copies = new Set(first.map(f => f.path)).size;
   o.size = files.reduce((t, f) => t + f.size, 0);
-  o.best = files.length ? files[0].res.rank : 0;
-  o.disks = [...new Set(files.map(f => diskOf(f.path) || '?'))].sort();
+  o.best = main.length ? main[0].res.rank : 0;
+  o.disks = [...new Set(main.map(f => diskOf(f.path) || '?'))].sort();
   o.split = o.copies > 1 && o.disks.length > 1;
-  o.mixed = o.copies > 1 && new Set(files.filter(f => !f.part || f.part.startsWith('part 1 ')).map(f => f.res.label)).size > 1;
+  o.mixed = o.copies > 1 && new Set(first.map(f => f.res.label)).size > 1;
   // Identical: two copies with exactly the same size in bytes and the same length.
   // Plex gives no file hash, so this is the closest check available without reading the files.
   const groups = new Map();
-  for (const f of files) {
-    if (f.part && !f.part.startsWith('part 1 ')) continue;
+  for (const f of first) {
     if (!f.size) continue;
     const k = f.size + '|' + Math.round((f.duration || 0) / 1000);
     if (!groups.has(k)) groups.set(k, []);
@@ -516,7 +536,7 @@ function pathHtml(p) {
   return `${d ? `<b>${esc(d)}</b>${esc(p.slice(d.length))}` : esc(p)}<button class="copy1" data-path="${esc(p)}" title="Copy the full path">Copy path</button>`;
 }
 function fileRow(f, multiLib, label) {
-  return `<div class="file"><span class="res ${f.res.rank === 4 ? 'r4k' : ''}">${esc(f.res.label)}</span><span class="path">${label ? `<span class="ftitle">${esc(label)}</span>` : ''}${pathHtml(f.path)}${f.ident ? `<span class="itag" title="Same size in bytes and same length as the other file with this tag">${esc(f.ident)}</span>` : ''}</span><span class="info">${esc(details(f, multiLib))}</span></div>`;
+  return `<div class="file${f.extra ? ' extra' : ''}"><span class="res ${f.extra ? 'rx' : f.res.rank === 4 ? 'r4k' : ''}" title="${f.extra ? esc(f.res.label) : ''}">${f.extra ? 'Extra' : esc(f.res.label)}</span><span class="path">${label ? `<span class="ftitle">${esc(label)}</span>` : ''}${pathHtml(f.path)}${f.extra ? `<span class="itag xtag" title="Bonus material Plex keeps with this title (not counted as a copy)">${esc(f.extra)}</span>` : ''}${f.ident ? `<span class="itag" title="Same size in bytes and same length as the other file with this tag">${esc(f.ident)}</span>` : ''}</span><span class="info">${esc(details(f, multiLib))}</span></div>`;
 }
 const seasonsText = set => { const a = [...set].sort((x, y) => x - y); return !a.length ? '' : a.length === 1 ? `season ${a[0]}` : a.every((v, i) => !i || v === a[i - 1] + 1) ? `seasons ${a[0]}–${a[a.length - 1]}` : `seasons ${a.join(', ')}`; };
 function folderRow(g, multiLib) {
