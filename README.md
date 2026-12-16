@@ -7,7 +7,7 @@ and stands on its own.
 |---|---|---|---|
 | [Plex Backup](plex-backup/) | Backs up and restores a Plex Media Server on Windows: settings, library database (versioned), posters and metadata. Weekly schedule, drive-letter check for moving to a new PC. | Portable Windows exe (Go) | 1.0.0 |
 | [Missing Seasons](missing-seasons/) | Signs in with Plex and lists which seasons and episodes are missing from your TV shows, with an ignore list and ended/airing labels. | Single HTML file, opened from disk | 1.0.0 |
-| [Movie Paths](movie-paths/) | Signs in with Plex and lists every movie and series with the full path of each file, flags movies and episodes you have more than once (e.g. 1080p on one disk, 4K on another), and groups files by disk. | Single HTML file, opened from disk | 1.0.0 |
+| [Movie Paths](movie-paths/) | Signs in with Plex and lists every movie, series and music album with the full path of each file, flags anything you have more than once (e.g. 1080p on one disk, 4K on another), and groups files by disk. | Single HTML file, opened from disk | 1.0.0 |
 
 ## Downloads
 

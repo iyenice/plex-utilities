@@ -111,8 +111,8 @@ h1{white-space:nowrap}
 
 <main class="wrap">
   <section class="center" id="vSignedOut" hidden>
-    <h2>Where are your movies and series?</h2>
-    <p>Sign in with your Plex account to list every movie and series with the full path of each file, and see what you have more than once and on which disk.</p>
+    <h2>Where are your files?</h2>
+    <p>Sign in with your Plex account to list every movie, series and music album with the full path of each file, and see what you have more than once and on which disk.</p>
     <button class="btn primary big" id="login">Sign in with Plex</button>
     <p class="small" style="margin-top:14px"><label style="cursor:pointer"><input type="checkbox" id="keep" checked style="accent-color:var(--accent)"> Keep me signed in on this computer</label></p>
     <p class="err" id="loginErr" hidden></p>
@@ -150,6 +150,7 @@ h1{white-space:nowrap}
     <div class="seg show" id="seg" role="group" aria-label="Show"></div>
     <p class="hint" id="hint"></p>
     <div class="tools">
+      <select class="sel" id="lib" aria-label="Filter by library"></select>
       <select class="sel" id="disk" aria-label="Filter by disk"></select>
       <select class="sel" id="sort" aria-label="Sort"><option value="title">Sort by title</option><option value="year">Sort by year</option><option value="size">Largest first</option><option value="res">Best quality first</option><option value="disk">Sort by disk</option><option value="added">Recently added first</option></select>
       <input class="search" id="q" type="search" placeholder="Search title or path" aria-label="Search title or path">
@@ -189,7 +190,7 @@ if (!clientId) {
 }
 let token = tab.get('mp.token') || local.get('mp.token'), user = tab.get('mp.user') || local.get('mp.user') || '';
 const saveAuth = (k, v) => { tab.set(k, v); if (local.get('mp.keep') === '1') local.set(k, v); };
-let movies = [], shows = [], kind = 'movies', filter = 'all', loginRun = 0, scanRun = 0, scanning = false;
+let movies = [], shows = [], music = [], kind = 'movies', filter = 'all', loginRun = 0, scanRun = 0, scanning = false;
 
 async function plex(url, params, opt = {}) {
   const q = new URLSearchParams({'X-Plex-Product': PRODUCT, 'X-Plex-Version': '1.0', 'X-Plex-Client-Identifier': clientId,
@@ -236,7 +237,7 @@ async function login() {
   if (run === loginRun) { loginRun++; signedOut("Sign-in wasn't finished in time. Try again."); }
 }
 function signedOut(msg) {
-  scanRun++; scanning = false; token = null; user = ''; movies = []; shows = [];
+  scanRun++; scanning = false; token = null; user = ''; movies = []; shows = []; music = [];
   tab.del('mp.token'); tab.del('mp.user'); local.del('mp.token'); local.del('mp.user');
   $('who').hidden = true;
   $('loginErr').hidden = !msg; $('loginErr').textContent = msg || '';
@@ -284,6 +285,13 @@ function details(f, multiLib) {
   return [size(f.size), f.codec, f.container, f.dims, hm(f.duration), f.bitrate ? (f.bitrate >= 1000 ? (f.bitrate / 1000).toFixed(1) + ' Mbps' : f.bitrate + ' kbps') : '', f.part, multiLib ? f.library : '']
     .filter(Boolean).join(' · ');
 }
+// Music: codec, plus bitrate for lossy files ("FLAC", "MP3 320k")
+function audioRes(m) {
+  const c = String(m.audioCodec || '').toLowerCase(), br = num(m.bitrate);
+  if (!c) return {label: '?', rank: 0};
+  if (/^(flac|alac|wav|pcm|aiff?|ape|wv|wavpack|dsd|dsf|dff)/.test(c)) return {label: c.toUpperCase(), rank: 3};
+  return {label: c.toUpperCase() + (br ? ' ' + br + 'k' : ''), rank: br >= 256 ? 2 : 1};
+}
 // the disk a path lives on: "D:\", "\\NAS\share", or the first folder of a Unix path
 function diskOf(p) {
   let m = /^([a-z]:)[\\/]/i.exec(p);
@@ -312,7 +320,7 @@ function buildMovies(items) {
 function filesOf(it) {
   const out = [];
   for (const m of it.Media || []) {
-      const res = resolution(m), parts = m.Part || [];
+      const res = it.type === 'track' ? audioRes(m) : resolution(m), parts = m.Part || [];
       parts.forEach((p, i) => out.push({
         path: p.file || '(no path reported)', size: num(p.size) || 0, res, part: parts.length > 1 ? `part ${i + 1} of ${parts.length}` : '',
         codec: [m.videoCodec, m.audioCodec && (m.audioCodec + (m.audioChannels ? ' ' + channels(m.audioChannels) : ''))].filter(Boolean).join(' / ').toUpperCase(),
@@ -327,6 +335,7 @@ function filesOf(it) {
 // "version": found by name, or by being much shorter than the main file.
 const EXTRA = /\b(making[ ._-]?of|behind[ ._-]?the[ ._-]?scenes|featurettes?|deleted[ ._-]?scenes?|interviews?|trailers?|teaser|bonus|extras?|bloopers?|gag[ ._-]?reel|sample|promo)\b|-(behindthescenes|deleted|featurette|interview|scene|short|trailer|other)$/i;
 function markExtras(o, files) {
+  if (o.noExtras) { files.forEach(f => { f.extra = ''; }); return; }
   const longest = Math.max(0, ...files.map(f => f.duration || 0));
   const title = (o.title || '').toLowerCase();
   for (const f of files) {
@@ -376,32 +385,39 @@ const dirOf = p => p.replace(/[\\/][^\\/]*$/, '');
 // the show's own folder: one level up from a "Season 1" / "S01" / "Specials" folder
 function showFolder(p) {
   const d = dirOf(p), last = d.split(/[\\/]/).pop();
-  return /^(season|staffel|saison|sezon|temporada|series|specials|s\d+\b)/i.test(last) ? dirOf(d) : d;
+  return /^(season|staffel|saison|sezon|temporada|series|specials|s\d+\b|cd ?\d+|dis[ck] ?\d+)/i.test(last) ? dirOf(d) : d;
 }
 const epCode = e => (e.s !== null ? 'S' + String(e.s).padStart(2, '0') : '') + (e.e !== null ? 'E' + String(e.e).padStart(2, '0') : '');
 
 // One series per Plex identity; one episode per season+episode number, so the
 // same episode in two libraries, two folders or two qualities is one episode
 // with several files.
-function buildShows(items) {
+function buildShows(items, isMusic) {
   const byKey = new Map();
   for (const it of items) {
-    const key = /^plex:\/\//.test(it.grandparentGuid || '') ? it.grandparentGuid : `${it.server}|${it.library}|${it.grandparentTitle}`;
+    // series: one per show; music: one per album
+    const g = isMusic ? it.parentGuid : it.grandparentGuid;
+    const key = /^plex:\/\//.test(g || '') ? g : `${it.server}|${it.library}|${it.grandparentTitle}${isMusic ? '|' + it.parentTitle : ''}`;
     let sh = byKey.get(key);
-    if (!sh) { sh = {title: it.grandparentTitle || '(untitled)', year: 0, added: 0, eps: new Map()}; byKey.set(key, sh); }
+    if (!sh) { sh = {title: (isMusic ? [it.grandparentTitle, it.parentTitle].filter(Boolean).join(' — ') : it.grandparentTitle) || '(untitled)', year: 0, added: 0, eps: new Map()}; byKey.set(key, sh); }
     sh.added = Math.max(sh.added, num(it.addedAt) || 0);
-    const s = num(it.parentIndex), e = num(it.index), year = num(it.year) || 0;
+    const s = num(it.parentIndex), e = num(it.index), year = num(isMusic ? it.parentYear || it.year : it.year) || 0;
     if (year && (!sh.year || year < sh.year)) sh.year = year;
     const ek = s !== null && e !== null ? s + '|' + e : 'k' + it.ratingKey;
     let ep = sh.eps.get(ek);
-    if (!ep) { ep = {s, e, title: it.title || '', files: []}; sh.eps.set(ek, ep); }
+    if (!ep) { ep = {s, e, title: it.title || '', files: [], noExtras: isMusic}; sh.eps.set(ek, ep); }
     ep.files.push(...filesOf(it).map(f => ({...f, title: sh.title, year: 0})));
   }
   const list = [...byKey.values()];
   for (const sh of list) {
     sh.episodes = [...sh.eps.values()].sort((a, b) => (a.s ?? 1e9) - (b.s ?? 1e9) || (a.e ?? 1e9) - (b.e ?? 1e9));
     delete sh.eps;
-    for (const ep of sh.episodes) { finish(ep, ep.files); ep.code = epCode(ep); for (const f of ep.files) f.ep = ep; }
+    const discs = new Set(sh.episodes.map(ep => ep.s).filter(x => x !== null)).size;
+    for (const ep of sh.episodes) {
+      finish(ep, ep.files);
+      ep.code = !isMusic ? epCode(ep) : ep.e === null ? '' : (discs > 1 && ep.s !== null ? ep.s + '-' : '') + String(ep.e).padStart(2, '0');
+      for (const f of ep.files) f.ep = ep;
+    }
     sh.files = sh.episodes.flatMap(ep => ep.files);
     sh.size = sh.files.reduce((t, f) => t + f.size, 0);
     sh.best = Math.max(0, ...sh.files.map(f => f.res.rank));
@@ -411,6 +427,7 @@ function buildShows(items) {
     sh.identEps = sh.episodes.filter(ep => ep.ident);
     sh.ident = sh.identEps.length > 0;
     sh.copies = sh.dupEps.length ? 2 : 1;
+    sh.extras = sh.episodes.filter(ep => ep.extras).length;
     sh.seasons = new Set(sh.episodes.map(ep => ep.s).filter(x => x !== null)).size;
     const fold = new Map();
     for (const f of sh.files) {
@@ -426,7 +443,7 @@ function buildShows(items) {
 }
 
 async function scanAll(alive) {
-  const notes = [], items = [], epItems = [];
+  const notes = [], items = [], epItems = [], trackItems = [];
   const servers = (await plex(PLEXTV + '/api/v2/resources', {'X-Plex-Token': token, includeHttps: 1, includeRelay: 1}))
     .filter(r => String(r.provides || '').split(',').map(s => s.trim()).includes('server'))
     .sort((a, b) => (b.owned ? 1 : 0) - (a.owned ? 1 : 0));
@@ -439,18 +456,18 @@ async function scanAll(alive) {
     reached++;
     const auth = {'X-Plex-Token': srv.accessToken};
     let sections;
-    try { sections = ((await plex(base + '/library/sections', auth)).MediaContainer.Directory || []).filter(d => d.type === 'movie' || d.type === 'show'); }
+    try { sections = ((await plex(base + '/library/sections', auth)).MediaContainer.Directory || []).filter(d => d.type === 'movie' || d.type === 'show' || d.type === 'artist'); }
     catch (e) { notes.push(`Couldn't list libraries on ${srv.name}: ${e.message}.`); continue; }
     for (const sec of sections) {
       if (!alive()) return null;
-      const at = `${base}/library/sections/${encodeURIComponent(sec.key)}/all`, isShow = sec.type === 'show', what = isShow ? 'episodes' : 'movies';
+      const at = `${base}/library/sections/${encodeURIComponent(sec.key)}/all`, isShow = sec.type === 'show', isMusic = sec.type === 'artist', what = isShow ? 'episodes' : isMusic ? 'tracks' : 'movies';
       try {
         for (let start = 0; start < 1000000;) {
           $('phase').textContent = `Reading ${sec.title} on ${srv.name}… ${start} ${what}`;
-          const c = (await plex(at, {...auth, type: isShow ? 4 : 1, includeGuids: 1, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': 500,
+          const c = (await plex(at, {...auth, type: isShow ? 4 : isMusic ? 10 : 1, includeGuids: 1, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': 500,
             excludeElements: 'Role,Director,Writer,Genre,Country,Collection,Similar', excludeFields: 'summary,tagline,thumb,art'}, {timeout: 120000})).MediaContainer || {};
           const got = c.Metadata || [];
-          for (const it of got) (isShow ? epItems : items).push({...it, server: srv.name, library: sec.title});
+          for (const it of got) (isShow ? epItems : isMusic ? trackItems : items).push({...it, server: srv.name, library: sec.title});
           start += got.length;
           const total = num(c.totalSize);
           if (!got.length || total === null || start >= total) break;
@@ -459,7 +476,7 @@ async function scanAll(alive) {
     }
   }
   if (!reached) throw new Error("Couldn't reach your Plex server. Check that it is running and this computer is online.");
-  return {list: buildMovies(items), shows: buildShows(epItems), notes};
+  return {list: buildMovies(items), shows: buildShows(epItems), music: buildShows(trackItems, true), notes};
 }
 
 async function scan() {
@@ -470,8 +487,8 @@ async function scan() {
   try {
     const res = await scanAll(() => run === scanRun);
     if (!res || run !== scanRun) return;
-    movies = res.list; shows = res.shows; filter = 'all';
-    if (!movies.length && shows.length) kind = 'shows';
+    movies = res.list; shows = res.shows; music = res.music; filter = 'all';
+    if (!items().length) kind = movies.length ? 'movies' : shows.length ? 'shows' : music.length ? 'music' : 'movies';
     $('when').textContent = 'Read ' + new Date().toLocaleString([], {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'});
     $('notes').hidden = !res.notes.length; $('notes').textContent = res.notes.join(' ');
     fillDisks(); render(); view('vResults');
@@ -491,7 +508,14 @@ function size(b) {
   return (b >= 100 || i < 3 ? Math.round(b) : b.toFixed(1)) + ' ' + u[i];
 }
 function view(name) { for (const v of ['vSignedOut', 'vLogin', 'vScan', 'vError', 'vResults']) $(v).hidden = v !== name; }
-const items = () => kind === 'shows' ? shows : movies;
+const KINDS = {
+  movies: {label: 'Movies', one: 'movie', many: 'movies'},
+  shows: {label: 'Series', one: 'series', many: 'series', sub: 'episode', grp: 'season'},
+  music: {label: 'Music', one: 'album', many: 'albums', sub: 'track', grp: 'disc'},
+};
+const K = () => KINDS[kind];
+const nItems = n => `${n} ${n === 1 ? K().one : K().many}`;
+const items = () => kind === 'shows' ? shows : kind === 'music' ? music : movies;
 // One choice at a time. For series the test is applied to each episode.
 const FILTERS = [
   {k: 'all', l: 'All', fn: null, hint: 'Everything, with the full path of every file.'},
@@ -499,11 +523,22 @@ const FILTERS = [
   {k: 'ident', l: 'Identical', fn: o => !!o.ident, hint: 'The same file twice: exactly the same size and length. Files with the same letter (A, B) match each other. Safest to delete one.'},
   {k: 'quality', l: 'Different quality', fn: o => o.mixed, hint: 'The same title in different resolutions, e.g. 1080p and 4K.'},
   {k: 'split', l: 'On different disks', fn: o => o.split, hint: 'The copies are spread over more than one disk.'},
+  {k: 'extras', l: 'With extras', fn: o => o.extras > 0, hint: 'Titles with bonus material (making-of, trailers, featurettes) that Plex keeps with them. Extras are shown but never counted as copies.'},
   {k: 'disks', l: 'By disk', fn: null, hint: 'Every file grouped under the disk it is on, with totals per disk.'},
 ];
 const F = () => FILTERS.find(f => f.k === filter) || FILTERS[0];
-const hits = (o, fn) => kind === 'shows' ? o.episodes.filter(fn) : (fn(o) ? [o] : []);
+const hits = (o, fn) => kind !== 'movies' ? o.episodes.filter(fn) : (fn(o) ? [o] : []);
+const libKey = f => f.server + '|' + f.library;
+function fillLibs() {
+  const fs = items().flatMap(m => m.files), servers = new Set(fs.map(f => f.server)).size > 1;
+  const libs = [...new Map(fs.map(f => [libKey(f), servers ? `${f.library} · ${f.server}` : f.library])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const keep = $('lib').value;
+  $('lib').innerHTML = '<option value="">All libraries</option>' + libs.map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('');
+  $('lib').value = libs.some(([k]) => k === keep) ? keep : '';
+  $('lib').hidden = libs.length < 2;
+}
 function fillDisks() {
+  fillLibs();
   const disks = [...new Set(items().flatMap(m => m.files.map(f => diskOf(f.path))).filter(Boolean))].sort();
   const keep = $('disk').value;
   $('disk').innerHTML = '<option value="">All disks</option>' + disks.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
@@ -515,8 +550,8 @@ function matches(m, q) {
 }
 function shown() {
   const q = $('q').value.trim().toLowerCase(), disk = $('disk').value, sort = $('sort').value;
-  const fn = F().fn;
-  const list = items().filter(m => (!fn || hits(m, fn).length)
+  const fn = F().fn, lib = $('lib').value;
+  const list = items().filter(m => (!fn || hits(m, fn).length) && (!lib || m.files.some(f => libKey(f) === lib))
     && (!disk || m.files.some(f => diskOf(f.path) === disk))
     && (!q || matches(m, q)));
   const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, {sensitivity: 'base'}) || a.year - b.year;
@@ -538,9 +573,9 @@ function pathHtml(p) {
 function fileRow(f, multiLib, label) {
   return `<div class="file${f.extra ? ' extra' : ''}"><span class="res ${f.extra ? 'rx' : f.res.rank === 4 ? 'r4k' : ''}" title="${f.extra ? esc(f.res.label) : ''}">${f.extra ? 'Extra' : esc(f.res.label)}</span><span class="path">${label ? `<span class="ftitle">${esc(label)}</span>` : ''}${pathHtml(f.path)}${f.extra ? `<span class="itag xtag" title="Bonus material Plex keeps with this title (not counted as a copy)">${esc(f.extra)}</span>` : ''}${f.ident ? `<span class="itag" title="Same size in bytes and same length as the other file with this tag">${esc(f.ident)}</span>` : ''}</span><span class="info">${esc(details(f, multiLib))}</span></div>`;
 }
-const seasonsText = set => { const a = [...set].sort((x, y) => x - y); return !a.length ? '' : a.length === 1 ? `season ${a[0]}` : a.every((v, i) => !i || v === a[i - 1] + 1) ? `seasons ${a[0]}–${a[a.length - 1]}` : `seasons ${a.join(', ')}`; };
+const seasonsText = set => { const a = [...set].sort((x, y) => x - y), w = K().grp; if (w === 'disc' && a.length < 2) return ''; return !a.length ? '' : a.length === 1 ? `${w} ${a[0]}` : a.every((v, i) => !i || v === a[i - 1] + 1) ? `${w}s ${a[0]}–${a[a.length - 1]}` : `${w}s ${a.join(', ')}`; };
 function folderRow(g, multiLib) {
-  const info = [pl(g.n, 'episode file'), seasonsText(g.seasons), size(g.size), multiLib ? g.library : ''].filter(Boolean).join(' · ');
+  const info = [pl(g.n, K().sub + ' file'), seasonsText(g.seasons), size(g.size), multiLib ? g.library : ''].filter(Boolean).join(' · ');
   return `<div class="file"><span class="res ${g.res.rank === 4 ? 'r4k' : ''}">${esc(g.res.label)}</span><span class="path">${pathHtml(g.path)}</span><span class="info">${esc(info)}</span></div>`;
 }
 const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -548,13 +583,13 @@ const epLabel = f => [f.ep.code, f.ep.title].filter(Boolean).join(' · ');
 let cur = [], curMultiLib = false;
 function showCard(sh, i, multiLib, open) {
   const q = $('q').value.trim().toLowerCase();
-  const head = `<h3>${esc(sh.title)}${sh.year ? ` <small>${sh.year}</small>` : ''}${sh.dupEps.length ? `<span class="dup">${sh.dupEps.length} episode${sh.dupEps.length > 1 ? 's' : ''} more than once</span>` : ''}${sh.split ? `<span class="dup split" title="Some episodes have copies on different disks">${pl(sh.splitEps.length, 'episode')} on another disk too</span>` : ''}${sh.ident ? `<span class="dup same" title="Same size in bytes and same length: very likely the same file">${pl(sh.identEps.length, 'identical episode')}</span>` : ''}</h3>
-    <p class="sub">${[pl(sh.episodes.length, 'episode'), sh.seasons ? pl(sh.seasons, 'season') : '', pl(sh.files.length, 'file'), size(sh.size)].filter(Boolean).join(' · ')}</p>`;
+  const head = `<h3>${esc(sh.title)}${sh.year ? ` <small>${sh.year}</small>` : ''}${sh.dupEps.length ? `<span class="dup">${pl(sh.dupEps.length, K().sub)} more than once</span>` : ''}${sh.split ? `<span class="dup split" title="Some episodes have copies on different disks">${pl(sh.splitEps.length, K().sub)} on another disk too</span>` : ''}${sh.ident ? `<span class="dup same" title="Same size in bytes and same length: very likely the same file">${pl(sh.identEps.length, 'identical ' + K().sub)}</span>` : ''}</h3>
+    <p class="sub">${[pl(sh.episodes.length, K().sub), sh.seasons && !(K().grp === 'disc' && sh.seasons < 2) ? pl(sh.seasons, K().grp) : '', pl(sh.files.length, 'file'), size(sh.size)].filter(Boolean).join(' · ')}</p>`;
   if (F().fn)
     return `<article class="movie">${head}${hits(sh, F().fn).map(ep => `<p class="ephead">${esc([ep.code, ep.title].filter(Boolean).join(' · '))}${splitBadge(ep)}${identBadge(ep)}</p>` + ep.files.map(f => fileRow(f, multiLib)).join('')).join('')}</article>`;
   const hit = q && !sh.title.toLowerCase().includes(q);
   return `<article class="movie">${head}${sh.folders.map(g => folderRow(g, multiLib)).join('')}
-    <details class="eps" data-i="${i}"${open || hit ? ' open' : ''}><summary>${sh.files.length === 1 ? 'Show the episode file' : `All ${sh.files.length} episode files`}</summary>${open || hit ? epRows(sh, multiLib) : ''}</details></article>`;
+    <details class="eps" data-i="${i}"${open || hit ? ' open' : ''}><summary>${sh.files.length === 1 ? `Show the ${K().sub} file` : `All ${sh.files.length} ${K().sub} files`}</summary>${open || hit ? epRows(sh, multiLib) : ''}</details></article>`;
 }
 function epRows(sh, multiLib) {
   const q = $('q').value.trim().toLowerCase();
@@ -562,21 +597,21 @@ function epRows(sh, multiLib) {
   return fs.map(f => fileRow(f, multiLib, epLabel(f))).join('');
 }
 function render() {
-  const all = items(), shw = kind === 'shows';
+  const all = items(), shw = kind !== 'movies', k = K();
   const files = all.reduce((t, m) => t + m.files.length, 0), dups = all.filter(m => m.copies > 1);
-  $('kind').innerHTML = [['movies', 'Movies', movies.length], ['shows', 'Series', shows.length]].map(([k, l, n]) =>
+  $('kind').innerHTML = [['movies', movies], ['shows', shows], ['music', music]].filter(([k, a]) => a.length || k === kind).map(([k, a]) => [k, KINDS[k].label, a.length]).map(([k, l, n]) =>
     `<button data-k="${k}" aria-pressed="${kind === k}">${l}<em>${n}</em></button>`).join('');
-  $('nMovies').textContent = all.length; $('lMovies').textContent = shw ? 'series' : 'movies';
-  $('nFiles').textContent = shw ? all.reduce((t, s) => t + s.episodes.length, 0) : files; $('lFiles').textContent = shw ? `episodes in ${files} files` : 'files';
-  $('nDups').textContent = shw ? all.reduce((t, s) => t + s.dupEps.length, 0) : dups.length; $('lDups').textContent = shw ? 'episodes with more than one copy' : 'movies with more than one copy';
+  $('nMovies').textContent = all.length; $('lMovies').textContent = all.length === 1 ? k.one : k.many;
+  $('nFiles').textContent = shw ? all.reduce((t, s) => t + s.episodes.length, 0) : files; $('lFiles').textContent = shw ? `${k.sub}s in ${files} files` : 'files';
+  $('nDups').textContent = shw ? all.reduce((t, s) => t + s.dupEps.length, 0) : dups.length; $('lDups').textContent = `${shw ? k.sub + 's' : k.many} with more than one copy`;
   $('nSize').textContent = size(all.reduce((t, m) => t + m.size, 0)) || '0';
   const nDisks = new Set(all.flatMap(m => m.files.map(f => diskOf(f.path)))).size;
   const count = f => f.k === 'disks' ? nDisks : f.fn ? all.reduce((t, o) => t + hits(o, f.fn).length, 0) : all.length;
   $('seg').innerHTML = FILTERS.map(f => { const n = count(f); return `<button data-f="${f.k}" aria-pressed="${filter === f.k}" class="${n ? '' : 'zero'}">${f.l}<em>${n}</em></button>`; }).join('');
-  $('hint').textContent = F().hint + (shw && F().fn ? ' Counted per episode.' : '');
+  $('hint').textContent = F().hint + (shw && F().fn ? ` Counted per ${k.sub}.` : '');
   $('sort').disabled = filter === 'disks';
   const multiLib = new Set(all.flatMap(m => m.files.map(f => f.server + '/' + f.library))).size > 1;
-  const list = shown(), none = `<p class="empty">${all.length ? 'Nothing matches that search or filter.' : shw ? 'No TV libraries were found.' : 'No movie libraries were found.'}</p>`;
+  const list = shown(), none = `<p class="empty">${all.length ? 'Nothing matches that search or filter.' : `No ${kind === 'shows' ? 'TV' : kind === 'music' ? 'music' : 'movie'} libraries were found.`}</p>`;
   cur = list; curMultiLib = multiLib;
   if (filter === 'disks') {
     const groups = new Map(), disk = $('disk').value;
@@ -599,7 +634,7 @@ function render() {
     $('list').innerHTML = [...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([d, rows]) => {
       rows.sort((a, b) => a.label.localeCompare(b.label, undefined, {sensitivity: 'base'}));
       const n = rows.reduce((t, r) => t + r.n, 0), total = rows.reduce((t, r) => t + r.size, 0);
-      return `<section class="disk"><h2>${esc(d)} <small>${shw ? `${new Set(rows.map(r => r.label)).size} series · ` : ''}${pl(n, 'file')} · ${esc(size(total))}</small></h2>${rows.map(r => r.html(r.label)).join('')}</section>`;
+      return `<section class="disk"><h2>${esc(d)} <small>${shw ? `${nItems(new Set(rows.map(r => r.label)).size)} · ` : ''}${pl(n, 'file')} · ${esc(size(total))}</small></h2>${rows.map(r => r.html(r.label)).join('')}</section>`;
     }).join('') || none;
     return;
   }
@@ -621,9 +656,9 @@ $('logout').addEventListener('click', () => signedOut());
 $('rescan').addEventListener('click', scan);
 $('retry').addEventListener('click', scan);
 $('seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; render(); } });
-$('kind').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.k !== kind) { kind = b.dataset.k; filter = 'all'; fillDisks(); render(); } });
+$('kind').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.k !== kind) { kind = b.dataset.k; filter = 'all'; $('lib').value = ''; fillDisks(); render(); } });
 $('list').addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('details.eps') && d.open && !d.querySelector('.file')) d.insertAdjacentHTML('beforeend', epRows(cur[+d.dataset.i], curMultiLib)); }, true);
-for (const id of ['q', 'disk', 'sort']) $(id).addEventListener(id === 'q' ? 'input' : 'change', render);
+for (const id of ['q', 'disk', 'sort', 'lib']) $(id).addEventListener(id === 'q' ? 'input' : 'change', render);
 $('list').addEventListener('click', e => { const b = e.target.closest('button.copy1'); if (b) copyText(b.dataset.path, 'Path copied'); });
 $('copy').addEventListener('click', () => {
   const fn = F().fn;

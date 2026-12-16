@@ -1,6 +1,6 @@
 # Movie Paths
 
-One HTML file. Open it in a browser, sign in with Plex, and it lists every movie and every series with the full path of each file. A **Movies / Series** switch at the top picks the section.
+One HTML file. Open it in a browser, sign in with Plex, and it lists every movie and every series with the full path of each file. A **Movies / Series / Music** switch at the top picks the section. Every Movie, TV and Music library on every server you can reach is read (anime, documentaries, home videos and so on are Movie or TV libraries in Plex). Photo libraries are not read. A **Library** dropdown limits the list to one library, for example "Anime Movies".
 
 ## Movies
 
@@ -14,7 +14,12 @@ One HTML file. Open it in a browser, sign in with Plex, and it lists every movie
 - **More than one copy** lists only the episodes you have twice or more, with every path. The same episode in two libraries or two folders counts once.
 - **By disk** shows which series folders live on each disk.
 
-## Both sections
+## Music
+
+- Every album shows its folders, with format (FLAC, MP3 320k...), track-file count and size; "All N track files" lists every track with its full path.
+- The same track twice (for example a FLAC and an MP3 copy) shows under More than one copy, Different quality and, if on two drives, On different disks.
+
+## All sections
 
 One row of choices, pick one (each shows a count and a one-line explanation):
 
@@ -23,9 +28,10 @@ One row of choices, pick one (each shows a count and a one-line explanation):
 - **Identical**: the same file twice: exactly the same size in bytes and the same length. Files tagged with the same letter (identical A, identical B) match each other. Plex gives no file hash, so this is a very strong match but not a byte-by-byte comparison.
 - **Different quality**: the same title in different resolutions, e.g. 1080p and 4K.
 - **On different disks**: the copies are spread over more than one disk.
+- **With extras**: titles that have bonus material Plex keeps with them (see Extras below).
 - **By disk**: every file grouped under its disk, with totals.
 
-For series these are checked per episode, and only the matching episodes are listed.
+For series and music these are checked per episode or track, and only the matching episodes are listed.
 
 **Extras.** When a making-of, trailer, featurette, deleted scene, interview, sample and so on sits next to a movie, Plex often files it as a second version of that movie. Movie Paths marks such files "Extra" (by file name, or when the file is less than 60% as long as the main file) and lists them last. They are not counted as copies, so they never show up under More than one copy, Identical, Different quality or On different disks. A name word that is also in the movie's title (e.g. "The Interview") does not count.
 
