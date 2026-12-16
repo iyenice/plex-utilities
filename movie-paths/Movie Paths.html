@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Movie Paths</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2317191d'/%3E%3Crect x='6' y='8' width='20' height='4' rx='1.5' fill='%23e8a317'/%3E%3Crect x='6' y='14' width='14' height='4' rx='1.5' fill='%23e8a317'/%3E%3Crect x='6' y='20' width='17' height='4' rx='1.5' fill='%23e8a317'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#131518;--panel:#1b1e23;--line:#2b3038;--text:#e9ebee;--dim:#98a0ac;--accent:#e8a317;--accent-ink:#1a1405;--have:#2c323b;--bad:#ff8a70}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+select{color-scheme:dark}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1100px;margin:0 auto;padding:0 22px 48px}
+header{position:sticky;top:0;z-index:5;background:rgba(19,21,24,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:14px;padding-top:14px;padding-bottom:14px}
+.mark{display:flex;flex-direction:column;gap:3px}
+.mark i{display:block;height:4px;border-radius:2px;background:var(--accent)}
+h1{font-size:17px;font-weight:650;margin:0}
+.who{margin-left:auto;display:flex;align-items:center;gap:10px;color:var(--dim);font-size:13.5px;min-width:0}
+.who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:7px 13px;font-size:13.5px;white-space:nowrap;min-height:36px}
+.btn:hover{border-color:#414855}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:650}
+.btn.big{padding:12px 22px;font-size:15.5px;border-radius:10px}
+.btn:disabled{opacity:.5;cursor:default}
+.center{max-width:480px;margin:11vh auto 0;text-align:center}
+.center h2{font-size:25px;font-weight:650;margin:0 0 10px}
+.center p{color:var(--dim);margin:0 0 24px}
+.center .small{font-size:13px;margin-top:22px}
+.err{color:var(--bad);margin:16px 0 0}
+.linkbtn{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.bar{height:6px;border-radius:3px;background:var(--have);overflow:hidden;margin:20px 0 10px}
+.bar b{display:block;height:100%;width:35%;background:var(--accent);animation:slide 1.2s ease-in-out infinite}
+@keyframes slide{0%{margin-left:-35%}100%{margin-left:100%}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.stats{display:flex;gap:12px;margin:22px 0 16px;flex-wrap:wrap}
+.stat{flex:1 1 150px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.stat b{display:block;font-size:28px;font-weight:650;line-height:1.1;font-variant-numeric:tabular-nums}
+.stat.hot b{color:var(--accent)}
+.stat span{color:var(--dim);font-size:13px}
+.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:3px;gap:2px}
+.seg button{border:0;background:none;border-radius:6px;padding:5px 11px;font-size:13.5px;color:var(--dim)}
+.seg button[aria-pressed=true]{background:var(--have);color:var(--text)}
+.seg button em{font-style:normal;opacity:.7;margin-left:4px;font-variant-numeric:tabular-nums}
+.search{flex:1 1 180px;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 11px;font-size:13.5px}
+.sel{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 9px;font-size:13.5px}
+.notes{color:var(--bad);font-size:13px;margin:10px 0}
+.meta{color:var(--dim);font-size:12.5px;margin:4px 0 6px}
+.movie{padding:14px 0;border-bottom:1px solid var(--line)}
+.movie h3{margin:0 0 6px;font-size:15.5px;font-weight:600;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.movie h3 small{font-weight:400;color:var(--dim);font-size:13px}
+.dup{font-size:11.5px;font-weight:650;padding:1px 8px;border-radius:20px;background:rgba(232,163,23,.12);color:var(--accent);border:1px solid rgba(232,163,23,.5)}
+.file{display:grid;grid-template-columns:64px 1fr auto;gap:10px;align-items:center;padding:5px 0}
+.res{text-align:center;font-size:12px;font-weight:700;padding:2px 0;border-radius:6px;background:var(--have);color:var(--text)}
+.res.r4k{background:var(--accent);color:var(--accent-ink)}
+.path{font:13px/1.4 Consolas,"Cascadia Mono",monospace;overflow-wrap:anywhere;color:#d6dae0}
+.path b{color:var(--accent);font-weight:600}
+.info{color:var(--dim);font-size:12.5px;white-space:nowrap;text-align:right}
+.copy1{background:none;border:0;color:var(--dim);font-size:12px;text-decoration:underline;text-underline-offset:3px;padding:0 0 0 8px}
+.copy1:hover{color:var(--text)}
+.disk{margin-top:18px}
+.disk h2{font-size:16px;margin:0 0 6px;padding:8px 0;border-bottom:1px solid var(--line);color:var(--accent)}
+.disk h2 small{color:var(--dim);font-weight:400;font-size:13px}
+.ftitle{display:block;font:600 14px "Segoe UI",system-ui,sans-serif;color:var(--text);margin-bottom:1px}
+.info{white-space:normal;max-width:330px}
+.empty{color:var(--dim);text-align:center;padding:46px 0}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 15px;border-radius:8px;font-size:13.5px;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.on{opacity:1}
+[hidden]{display:none!important}
+@media (max-width:640px){.file{grid-template-columns:56px 1fr}.info{grid-column:2;text-align:left;white-space:normal}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="mark" aria-hidden="true" style="width:22px"><i></i><i style="width:70%"></i><i style="width:85%"></i></div>
+  <h1>Movie Paths</h1>
+  <div class="who" id="who" hidden>
+    <span id="user"></span>
+    <button class="btn" id="rescan">Rescan</button>
+    <button class="btn" id="logout">Sign out</button>
+  </div>
+</div></header>
+
+<main class="wrap">
+  <section class="center" id="vSignedOut" hidden>
+    <h2>Where are your movies?</h2>
+    <p>Sign in with your Plex account to list every movie with the full path of each file, and see which movies you have more than once.</p>
+    <button class="btn primary big" id="login">Sign in with Plex</button>
+    <p class="err" id="loginErr" hidden></p>
+    <p class="small">Sign-in happens on plex.tv. This page never sees your password and talks only to Plex.</p>
+  </section>
+
+  <section class="center" id="vLogin" hidden>
+    <h2>Finish signing in</h2>
+    <p>A plex.tv tab has opened. Sign in there, then come back to this tab; it continues by itself.</p>
+    <div class="bar"><b></b></div>
+    <p class="small"><a class="linkbtn" id="reopen" target="_blank" rel="noopener" href="#">Open the sign-in page again</a> &nbsp;·&nbsp; <button class="linkbtn" id="cancel">Cancel</button></p>
+  </section>
+
+  <section class="center" id="vScan" hidden>
+    <h2>Reading your movies</h2>
+    <div class="bar"><b></b></div>
+    <p id="phase"></p>
+  </section>
+
+  <section class="center" id="vError" hidden>
+    <h2>The scan didn't finish</h2>
+    <p class="err" id="scanErr"></p>
+    <p style="margin-top:22px"><button class="btn primary" id="retry">Try again</button></p>
+  </section>
+
+  <section id="vResults" hidden>
+    <div class="stats">
+      <div class="stat"><b id="nMovies">0</b><span>movies</span></div>
+      <div class="stat"><b id="nFiles">0</b><span>files</span></div>
+      <div class="stat hot"><b id="nDups">0</b><span>movies with more than one copy</span></div>
+      <div class="stat"><b id="nSize">0</b><span>total size</span></div>
+    </div>
+    <div class="notes" id="notes" hidden></div>
+    <div class="tools">
+      <div class="seg" id="seg" role="group" aria-label="Show"></div>
+      <select class="sel" id="disk" aria-label="Filter by disk"></select>
+      <select class="sel" id="sort" aria-label="Sort"><option value="title">Sort by title</option><option value="year">Sort by year</option><option value="size">Largest first</option><option value="res">Best quality first</option><option value="disk">Sort by disk</option><option value="added">Recently added first</option></select>
+      <input class="search" id="q" type="search" placeholder="Search title or path" aria-label="Search title or path">
+      <button class="btn" id="copy">Copy list</button>
+    </div>
+    <p class="meta" id="when"></p>
+    <div id="list"></div>
+  </section>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const T = window.__MP || {};                       // test hook: base URLs of a fake Plex
+const PLEXTV = T.plextv || 'https://plex.tv';
+const PRODUCT = 'Movie Paths';
+
+// The client id is not secret and is kept; the sign-in lives only in this tab,
+// because every page opened from disk shares one localStorage.
+const mem = {};
+const local = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return mem[k] || null; } },
+  set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch (e) {} },
+};
+const tab = {
+  get(k) { try { return sessionStorage.getItem(k); } catch (e) { return mem['t.' + k] || null; } },
+  set(k, v) { mem['t.' + k] = v; try { sessionStorage.setItem(k, v); } catch (e) {} },
+  del(k) { delete mem['t.' + k]; try { sessionStorage.removeItem(k); } catch (e) {} },
+};
+let clientId = local.get('mp.clientId');
+if (!clientId) {
+  clientId = 'movie-paths-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  local.set('mp.clientId', clientId);
+}
+let token = tab.get('mp.token'), user = tab.get('mp.user') || '';
+let movies = [], filter = 'all', loginRun = 0, scanRun = 0, scanning = false;
+
+async function plex(url, params, opt = {}) {
+  const q = new URLSearchParams({'X-Plex-Product': PRODUCT, 'X-Plex-Version': '1.0', 'X-Plex-Client-Identifier': clientId,
+    'X-Plex-Platform': 'Web', 'X-Plex-Device-Name': PRODUCT, ...params});
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), opt.timeout || 40000);
+  try {
+    const r = await fetch(url + (url.includes('?') ? '&' : '?') + q, {method: opt.method || 'GET', body: opt.body, headers: {Accept: 'application/json'}, signal: ctl.signal, cache: 'no-store'});
+    if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status + ' from ' + new URL(url).host), {status: r.status});
+    return opt.noBody ? null : await r.json();
+  } finally { clearTimeout(timer); }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const num = v => (v === undefined || v === null || v === '' || isNaN(+v)) ? null : +v;
+
+// ---- sign-in (same flow as Missing Seasons) -------------------------------
+async function login() {
+  const run = ++loginRun;
+  $('loginErr').hidden = true;
+  const win = window.open('', '_blank');
+  let pin;
+  try {
+    pin = await plex(PLEXTV + '/api/v2/pins', {}, {method: 'POST', body: new URLSearchParams({strong: 'true'})});
+    if (!pin.code) throw new Error('no code');
+  } catch (e) {
+    if (win) win.close();
+    $('loginErr').hidden = false; $('loginErr').textContent = "Couldn't reach plex.tv. Check your connection and try again.";
+    return;
+  }
+  const q = new URLSearchParams({clientID: clientId, code: pin.code, 'context[device][product]': PRODUCT});
+  const url = 'https://app.plex.tv/auth#?' + q.toString().replace(/\+/g, '%20');
+  $('reopen').href = url;
+  if (win) win.location = url;
+  view('vLogin');
+  const until = Date.now() + 10 * 60000;
+  while (Date.now() < until && run === loginRun) {
+    await sleep(2000);
+    if (run !== loginRun) return;
+    let got;
+    try { got = await plex(`${PLEXTV}/api/v2/pins/${pin.id}`, {code: pin.code}); }
+    catch (e) { if (e.status === 404) break; continue; }
+    if (got.authToken) { token = got.authToken; tab.set('mp.token', token); loginRun++; start(); return; }
+  }
+  if (run === loginRun) { loginRun++; signedOut("Sign-in wasn't finished in time. Try again."); }
+}
+function signedOut(msg) {
+  scanRun++; scanning = false; token = null; user = ''; movies = [];
+  tab.del('mp.token'); tab.del('mp.user');
+  $('who').hidden = true;
+  $('loginErr').hidden = !msg; $('loginErr').textContent = msg || '';
+  view('vSignedOut');
+}
+async function start() {
+  $('who').hidden = false; $('user').textContent = user;
+  scan();
+  try {
+    const u = await plex(PLEXTV + '/api/v2/user', {'X-Plex-Token': token});
+    user = u.title || u.username || u.email || ''; tab.set('mp.user', user); $('user').textContent = user;
+  } catch (e) { if (e.status === 401) signedOut('Plex no longer accepts the saved sign-in. Please sign in again.'); }
+}
+
+// ---- scan ---------------------------------------------------------------
+async function pickConnection(srv) {
+  const cands = [], seen = new Set();
+  const add = (uri, rank) => { uri = (uri || '').replace(/\/+$/, ''); if (uri && !seen.has(uri)) { seen.add(uri); cands.push({uri, rank}); } };
+  for (const c of srv.connections || []) {
+    if (c.relay) add(c.uri, 4);
+    else if (c.local) { add(c.uri, 0); if (c.address && c.port && location.protocol !== 'https:') add(`http://${c.address}:${c.port}`, 1); }
+    else add(c.uri, 2);
+  }
+  if (!cands.length) throw new Error('no addresses published');
+  await Promise.all(cands.map(async c => {
+    try { await plex(c.uri + '/identity', {'X-Plex-Token': srv.accessToken}, {timeout: 6000, noBody: true}); c.ok = true; } catch (e) {}
+  }));
+  const good = cands.filter(c => c.ok).sort((a, b) => a.rank - b.rank)[0];
+  if (!good) throw new Error(`server did not answer on any of its ${cands.length} addresses`);
+  return good.uri;
+}
+
+// "4k", "1080", "720", "480", "sd" (Plex) -> label and sort rank
+function resolution(m) {
+  const r = String(m.videoResolution || '').toLowerCase(), w = num(m.width) || 0;
+  if (r === '4k' || w >= 3200) return {label: '4K', rank: 4};
+  if (r === '1080' || w >= 1700) return {label: '1080p', rank: 3};
+  if (r === '720' || w >= 1200) return {label: '720p', rank: 2};
+  if (r) return {label: /^\d+$/.test(r) ? r + 'p' : r.toUpperCase(), rank: 1};
+  return {label: '?', rank: 0};
+}
+function channels(n) { return {1: '1.0', 2: '2.0', 6: '5.1', 7: '6.1', 8: '7.1'}[n] || n + 'ch'; }
+function hm(ms) { const m = Math.round(ms / 60000); return m ? (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`) : ''; }
+function details(f, multiLib) {
+  return [size(f.size), f.codec, f.container, f.dims, hm(f.duration), f.bitrate ? (f.bitrate >= 1000 ? (f.bitrate / 1000).toFixed(1) + ' Mbps' : f.bitrate + ' kbps') : '', f.part, multiLib ? f.library : '']
+    .filter(Boolean).join(' · ');
+}
+// the disk a path lives on: "D:\", "\\NAS\share", or the first folder of a Unix path
+function diskOf(p) {
+  let m = /^([a-z]:)[\\/]/i.exec(p);
+  if (m) return m[1].toUpperCase() + '\\';
+  m = /^(\\\\[^\\]+\\[^\\]+)/.exec(p);
+  if (m) return m[1];
+  m = /^(\/[^/]+(?:\/[^/]+)?)\//.exec(p);
+  return m ? m[1] : '';
+}
+
+// One movie per Plex identity; the same film in two libraries or on two
+// servers is one movie with several files.
+function buildMovies(items) {
+  const byKey = new Map();
+  for (const it of items) {
+    const key = /^plex:\/\//.test(it.guid || '') ? it.guid : `${it.server}|${it.library}|${it.title}|${it.year}`;
+    let mv = byKey.get(key);
+    if (!mv) { mv = {title: it.title || '(untitled)', year: num(it.year) || 0, added: 0, files: []}; byKey.set(key, mv); }
+    mv.added = Math.max(mv.added, num(it.addedAt) || 0);
+    for (const m of it.Media || []) {
+      const res = resolution(m), parts = m.Part || [];
+      parts.forEach((p, i) => mv.files.push({
+        path: p.file || '(no path reported)', size: num(p.size) || 0, res, part: parts.length > 1 ? `part ${i + 1} of ${parts.length}` : '',
+        codec: [m.videoCodec, m.audioCodec && (m.audioCodec + (m.audioChannels ? ' ' + channels(m.audioChannels) : ''))].filter(Boolean).join(' / ').toUpperCase(),
+        container: String(m.container || '').toUpperCase(), dims: m.width && m.height ? `${m.width}×${m.height}` : '',
+        duration: num(m.duration || it.duration) || 0, bitrate: num(m.bitrate) || 0, library: it.library, server: it.server,
+        title: it.title || '(untitled)', year: num(it.year) || 0,
+      }));
+    }
+  }
+  const list = [...byKey.values()];
+  for (const mv of list) {
+    mv.files.sort((a, b) => b.res.rank - a.res.rank || a.path.localeCompare(b.path));
+    mv.copies = new Set(mv.files.filter(f => !f.part || f.part.startsWith('part 1 ')).map(f => f.path)).size;
+    mv.size = mv.files.reduce((t, f) => t + f.size, 0);
+    mv.best = mv.files.length ? mv.files[0].res.rank : 0;
+  }
+  return list;
+}
+
+async function scanAll(alive) {
+  const notes = [], items = [];
+  const servers = (await plex(PLEXTV + '/api/v2/resources', {'X-Plex-Token': token, includeHttps: 1, includeRelay: 1}))
+    .filter(r => String(r.provides || '').split(',').map(s => s.trim()).includes('server'))
+    .sort((a, b) => (b.owned ? 1 : 0) - (a.owned ? 1 : 0));
+  if (!servers.length) throw new Error('No Plex Media Server is linked to this account.');
+  let reached = 0;
+  for (const srv of servers) {
+    $('phase').textContent = `Connecting to ${srv.name}…`;
+    let base;
+    try { base = await pickConnection(srv); } catch (e) { notes.push(`Couldn't reach ${srv.name}: ${e.message}.`); continue; }
+    reached++;
+    const auth = {'X-Plex-Token': srv.accessToken};
+    let sections;
+    try { sections = ((await plex(base + '/library/sections', auth)).MediaContainer.Directory || []).filter(d => d.type === 'movie'); }
+    catch (e) { notes.push(`Couldn't list libraries on ${srv.name}: ${e.message}.`); continue; }
+    for (const sec of sections) {
+      if (!alive()) return null;
+      const at = `${base}/library/sections/${encodeURIComponent(sec.key)}/all`;
+      try {
+        for (let start = 0; start < 1000000;) {
+          $('phase').textContent = `Reading ${sec.title} on ${srv.name}… ${start} movies`;
+          const c = (await plex(at, {...auth, type: 1, includeGuids: 1, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': 500,
+            excludeElements: 'Role,Director,Writer,Genre,Country,Collection,Similar', excludeFields: 'summary,tagline,thumb,art'}, {timeout: 120000})).MediaContainer || {};
+          const got = c.Metadata || [];
+          for (const it of got) items.push({...it, server: srv.name, library: sec.title});
+          start += got.length;
+          const total = num(c.totalSize);
+          if (!got.length || total === null || start >= total) break;
+        }
+      } catch (e) { notes.push(`Couldn't read library ${sec.title}: ${e.message}.`); }
+    }
+  }
+  if (!reached) throw new Error("Couldn't reach your Plex server. Check that it is running and this computer is online.");
+  return {list: buildMovies(items), notes};
+}
+
+async function scan() {
+  if (scanning || !token) return;
+  const run = ++scanRun; scanning = true;
+  $('rescan').disabled = true;
+  view('vScan'); $('phase').textContent = 'Finding your Plex server…';
+  try {
+    const res = await scanAll(() => run === scanRun);
+    if (!res || run !== scanRun) return;
+    movies = res.list; filter = 'all';
+    $('when').textContent = 'Read ' + new Date().toLocaleString([], {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+    $('notes').hidden = !res.notes.length; $('notes').textContent = res.notes.join(' ');
+    fillDisks(); render(); view('vResults');
+  } catch (e) {
+    if (run !== scanRun) return;
+    if (e.status === 401) { scanning = false; signedOut('Plex no longer accepts the saved sign-in. Please sign in again.'); return; }
+    $('scanErr').textContent = e.status ? `Plex answered with an error (${e.message}).` : (e.name === 'TypeError' || e.name === 'AbortError') ? "Couldn't reach Plex. Check your connection and try again." : e.message;
+    view('vError');
+  } finally { if (run === scanRun) { scanning = false; $('rescan').disabled = false; } }
+}
+
+// ---- display ------------------------------------------------------------
+function size(b) {
+  if (!b) return '';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return (b >= 100 || i < 3 ? Math.round(b) : b.toFixed(1)) + ' ' + u[i];
+}
+function view(name) { for (const v of ['vSignedOut', 'vLogin', 'vScan', 'vError', 'vResults']) $(v).hidden = v !== name; }
+function fillDisks() {
+  const disks = [...new Set(movies.flatMap(m => m.files.map(f => diskOf(f.path))).filter(Boolean))].sort();
+  $('disk').innerHTML = '<option value="">All disks</option>' + disks.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+  $('disk').hidden = disks.length < 2;
+}
+function shown() {
+  const q = $('q').value.trim().toLowerCase(), disk = $('disk').value, sort = $('sort').value;
+  const list = movies.filter(m => (filter !== 'dups' || m.copies > 1)
+    && (!disk || m.files.some(f => diskOf(f.path) === disk))
+    && (!q || m.title.toLowerCase().includes(q) || m.files.some(f => f.path.toLowerCase().includes(q))));
+  const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, {sensitivity: 'base'}) || a.year - b.year;
+  const firstDisk = m => diskOf((m.files[0] || {}).path || '');
+  const order = {
+    title: byTitle,
+    year: (a, b) => b.year - a.year || byTitle(a, b),
+    size: (a, b) => b.size - a.size || byTitle(a, b),
+    res: (a, b) => b.best - a.best || byTitle(a, b),
+    disk: (a, b) => firstDisk(a).localeCompare(firstDisk(b)) || byTitle(a, b),
+    added: (a, b) => b.added - a.added || byTitle(a, b),
+  };
+  return list.sort(order[sort] || byTitle);
+}
+function fileRow(f, multiLib, label) {
+  const d = diskOf(f.path);
+  return `<div class="file"><span class="res ${f.res.rank === 4 ? 'r4k' : ''}">${esc(f.res.label)}</span><span class="path">${label ? `<span class="ftitle">${esc(label)}</span>` : ''}${d ? `<b>${esc(d)}</b>${esc(f.path.slice(d.length))}` : esc(f.path)}<button class="copy1" data-path="${esc(f.path)}">copy</button></span><span class="info">${esc(details(f, multiLib))}</span></div>`;
+}
+function render() {
+  const files = movies.reduce((t, m) => t + m.files.length, 0), dups = movies.filter(m => m.copies > 1);
+  $('nMovies').textContent = movies.length;
+  $('nFiles').textContent = files;
+  $('nDups').textContent = dups.length;
+  $('nSize').textContent = size(movies.reduce((t, m) => t + m.size, 0)) || '0';
+  if (filter === 'dups' && !dups.length) filter = 'all';
+  $('seg').innerHTML = [['all', 'All movies', movies.length], ['dups', 'More than one copy', dups.length], ['disks', 'By disk', new Set(movies.flatMap(m => m.files.map(f => diskOf(f.path)))).size]].map(([k, l, n]) =>
+    `<button data-f="${k}" aria-pressed="${filter === k}">${l}<em>${n}</em></button>`).join('');
+  $('sort').disabled = filter === 'disks';
+  const multiLib = new Set(movies.flatMap(m => m.files.map(f => f.server + '/' + f.library))).size > 1;
+  const list = shown();
+  if (filter === 'disks') {
+    const groups = new Map();
+    for (const m of list) for (const f of m.files) {
+      const d = diskOf(f.path) || '(unknown disk)';
+      if (!groups.has(d)) groups.set(d, []);
+      groups.get(d).push({f, label: m.title + (m.year ? ' (' + m.year + ')' : '')});
+    }
+    $('list').innerHTML = [...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([d, rows]) => {
+      rows.sort((a, b) => a.label.localeCompare(b.label, undefined, {sensitivity: 'base'}));
+      const total = rows.reduce((t, r) => t + r.f.size, 0);
+      return `<section class="disk"><h2>${esc(d)} <small>${rows.length} files · ${esc(size(total))}</small></h2>${rows.map(r => fileRow(r.f, multiLib, r.label)).join('')}</section>`;
+    }).join('') || '<p class="empty">No movie matches that search or filter.</p>';
+    return;
+  }
+  $('list').innerHTML = list.slice(0, 2000).map(m => `<article class="movie"><h3>${esc(m.title)}${m.year ? ` <small>${m.year}</small>` : ''}${m.copies > 1 ? `<span class="dup">${m.copies} copies</span>` : ''}</h3>${
+    m.files.map(f => fileRow(f, multiLib)).join('')}</article>`).join('') || `<p class="empty">${movies.length ? 'No movie matches that search or filter.' : 'No movie libraries were found.'}</p>`;
+  if (list.length > 2000) $('list').insertAdjacentHTML('beforeend', `<p class="empty">Showing the first 2000 of ${list.length}. Search or filter to narrow it down.</p>`);
+}
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 1800);
+}
+async function copyText(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg); } catch (e) { toast("Couldn't copy"); }
+}
+
+$('login').addEventListener('click', login);
+$('cancel').addEventListener('click', () => { loginRun++; signedOut(); });
+$('logout').addEventListener('click', () => signedOut());
+$('rescan').addEventListener('click', scan);
+$('retry').addEventListener('click', scan);
+$('seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; render(); } });
+for (const id of ['q', 'disk', 'sort']) $(id).addEventListener(id === 'q' ? 'input' : 'change', render);
+$('list').addEventListener('click', e => { const b = e.target.closest('button.copy1'); if (b) copyText(b.dataset.path, 'Path copied'); });
+$('copy').addEventListener('click', () => {
+  const lines = shown().flatMap(m => m.files.map(f => `${m.title}${m.year ? ' (' + m.year + ')' : ''}\t${f.res.label}\t${size(f.size)}\t${f.path}`));
+  copyText(lines.join('\n'), lines.length ? `Copied ${lines.length} files` : 'Nothing to copy');
+});
+if (token) start(); else view('vSignedOut');
+</script>
+</body>
+</html>
