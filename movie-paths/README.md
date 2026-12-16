@@ -16,9 +16,18 @@ One HTML file. Open it in a browser, sign in with Plex, and it lists every movie
 
 ## Both sections
 
-- **Other copy on another disk** (checkbox): highlights in red, and filters to, movies or episodes whose copies are on different disks ("on D:\ + E:\").
-- **Identical copies** (checkbox): highlights in blue, and filters to, copies with exactly the same size in bytes and the same length, marked "identical copy · same disk" or "· other disk". When a movie has several identical pairs, each file is tagged "identical A", "identical B" so you can see which file matches which. Plex gives no file hash, so this is a very strong match but not a byte-by-byte comparison.
-- Sort by title, year, size, best quality, disk or recently added; filter by disk; search title or path.
+One row of choices, pick one (each shows a count and a one-line explanation):
+
+- **All**: everything.
+- **More than one copy**: any title you have twice or more.
+- **Identical**: the same file twice: exactly the same size in bytes and the same length. Files tagged with the same letter (identical A, identical B) match each other. Plex gives no file hash, so this is a very strong match but not a byte-by-byte comparison.
+- **Different quality**: the same title in different resolutions, e.g. 1080p and 4K.
+- **On different disks**: the copies are spread over more than one disk.
+- **By disk**: every file grouped under its disk, with totals.
+
+For series these are checked per episode, and only the matching episodes are listed.
+
+- Filter by disk, sort by title, year, size, best quality, disk or recently added, and search title or path.
 - "Copy path" button on every file, or "Copy list" for the whole shown list (title, episode, resolution, size, path; tab-separated, pastes into Excel).
 
 Sign-in uses the Plex PIN flow on plex.tv; the page never sees your password and only talks to plex.tv and your own Plex servers. "Keep me signed in on this computer" (ticked by default) keeps the sign-in in the browser's local storage, so it is not asked again after closing the browser; Sign out removes it. Untick it to keep the sign-in only for the current tab. Note: browsers share one local storage between all pages opened from disk, so other local HTML files opened in the same browser could read the saved Plex sign-in. Read-only: it changes nothing on your server.
