@@ -6,10 +6,13 @@ One HTML file. Open it in a browser, sign in with Plex, and for every film serie
 - Series come from Wikidata ("part of the series"). No account or key needed, and only IMDb IDs are sent there.
 - **Missing films**: series with gaps, most missing first. **Complete**: series you have every released film of. **All series**.
 - Each film shows ✓ (in which library) or ✗ missing, with its year and links to IMDb and Wikidata. Films with no release date yet are hidden unless "Show films not released yet" is ticked, and never counted as missing.
+- **Hide short films** (on by default): Wikidata's short films and animated shorts, plus anything under 40 minutes. **Hide TV films** (off by default). **Hide studio lists** (on by default): catalogues Wikidata files as a series, like "list of Pixar films" or "DreamWorks Animation feature films".
+- **Ignore** on any missing film, or **Ignore series** on a whole series. Ignored items stop counting and move to the **Ignored** tab, where **Restore** brings them back. These choices are kept in this browser on this computer.
+- Only Wikidata items with an IMDb ID or a film type count (no games, books or TV series). Movies with an IMDb ID in Plex are matched by IMDb ID only; title and year matching is used just for movies without one. Owned films show the year from Plex.
 - "Copy missing list" copies title (year), series and IMDb link, tab-separated, so it pastes into Excel.
 - Series of more than 40 films (cartoon shorts, TV-film anthologies) are skipped. A film that isn't linked to its series on Wikidata won't show up; anyone can fix that on wikidata.org.
 - Sign-in uses the Plex PIN flow; "Keep me signed in on this computer" works as in Movie Paths. Read-only: nothing on your server changes.
 
-Speed: a 3,000-movie library takes about 12 seconds.
+Speed: a 3,000-movie library takes about 10 seconds.
 
 Version 1.0.0.

@@ -116,6 +116,9 @@ h1{white-space:nowrap}
 .cnt.full{border-color:rgba(127,209,155,.5);color:#7fd19b}
 .chk{display:flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 11px;font-size:13.5px;cursor:pointer;white-space:nowrap}
 .chk input{accent-color:var(--accent);margin:0}
+.ign{font:600 11.5px "Segoe UI",system-ui,sans-serif;background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--dim);padding:3px 9px;margin-left:8px;white-space:nowrap;min-height:28px}
+.ign:hover{border-color:var(--accent);color:var(--accent)}
+.movie h3 .ign{margin-left:auto}
 .src{color:var(--dim);font-size:12.5px;margin:6px 0 14px}
 </style>
 </head>
@@ -171,6 +174,9 @@ h1{white-space:nowrap}
     <p class="hint" id="hint"></p>
     <div class="tools">
       <select class="sel" id="sort" aria-label="Sort"><option value="most">Most missing first</option><option value="name">Sort by name</option><option value="new">Newest film first</option></select>
+      <label class="chk"><input type="checkbox" id="hShort"> Hide short films</label>
+      <label class="chk"><input type="checkbox" id="hTv"> Hide TV films</label>
+      <label class="chk" title="Wikidata files some studio catalogues as a series, like &quot;list of Pixar films&quot;"><input type="checkbox" id="hLists"> Hide studio lists</label>
       <label class="chk"><input type="checkbox" id="soon"> Show films not released yet</label>
       <input class="search" id="q" type="search" placeholder="Search series or film" aria-label="Search series or film">
       <button class="btn" id="copy">Copy missing list</button>
@@ -364,8 +370,8 @@ async function sparql(query) {
 const wd = ids => ids.map(i => 'wd:' + i).join(' ');
 const qSeries = ids => `SELECT DISTINCT ?series WHERE { VALUES ?src { ${ids.map(i => '"' + i + '"').join(' ')} } ?f wdt:P345 ?src; wdt:P179 ?series. }`;
 const qMembers = ss => `SELECT ?series ?film WHERE { VALUES ?series { ${wd(ss)} } ?film wdt:P179 ?series. }`;
-const qFilms = ss => `SELECT ?series ?film ?im ?d ?o ?sl ?sm ?fl ?fm ?type WHERE { VALUES ?series { ${wd(ss)} } ?film wdt:P179 ?series.
-  OPTIONAL { ?film wdt:P31 ?type. } OPTIONAL { ?film wdt:P345 ?im. } OPTIONAL { ?film wdt:P577 ?d. }
+const qFilms = ss => `SELECT ?series ?film ?im ?d ?o ?sl ?sm ?fl ?fm ?type ?dur WHERE { VALUES ?series { ${wd(ss)} } ?film wdt:P179 ?series.
+  OPTIONAL { ?film wdt:P31 ?type. } OPTIONAL { ?film wdt:P2047 ?dur. } OPTIONAL { ?film wdt:P345 ?im. } OPTIONAL { ?film wdt:P577 ?d. }
   OPTIONAL { ?film p:P179 ?st. ?st ps:P179 ?series; pq:P1545 ?o. }
   OPTIONAL { ?series rdfs:label ?sl. FILTER(LANG(?sl) = "en") } OPTIONAL { ?series rdfs:label ?sm. FILTER(LANG(?sm) = "mul") }
   OPTIONAL { ?film rdfs:label ?fl. FILTER(LANG(?fl) = "en") } OPTIONAL { ?film rdfs:label ?fm. FILTER(LANG(?fm) = "mul") } }`;
@@ -374,6 +380,9 @@ const MAX_SERIES = 40;
 // episodes, books, comics, albums, songs, web series, game and film series.
 const NOT_FILM = new Set(['Q7889', 'Q5398426', 'Q21191270', 'Q7725634', 'Q8261', 'Q1004', 'Q482994', 'Q134556', 'Q24856', 'Q526877',
   'Q581714', 'Q7058673', 'Q131436', 'Q571', 'Q49084', 'Q1667921', 'Q117467246', 'Q3464665', 'Q1259759', 'Q63952888', 'Q838795', 'Q14406742']);
+// A series member counts as a film when it has an IMDb ID or is typed as one of these:
+// film, animated film, feature film, TV film, short film, animated short, silent film, documentary film.
+const FILM = ['Q11424', 'Q202866', 'Q24869', 'Q506240', 'Q24862', 'Q17517379', 'Q226730', 'Q93204'];
 const qid = u => String(u).replace(/^.*\//, '');
 
 async function lookupSeries(ids, alive) {
@@ -401,7 +410,8 @@ async function lookupSeries(ids, alive) {
 function buildSeries(rows, have) {
   const byImdb = new Map(), byTitle = new Map();
   for (const h of have) {
-    if (h.imdb) byImdb.set(h.imdb, h);
+    if (h.imdb) { byImdb.set(h.imdb, h); continue; }
+    // only movies without an IMDb ID in Plex are matched by title and year
     const k = norm(h.title);
     if (!byTitle.has(k)) byTitle.set(k, []);
     byTitle.get(k).push(h);
@@ -413,9 +423,11 @@ function buildSeries(rows, have) {
     if (!s) { s = {id: qid(sid), name: qid(sid), films: new Map()}; map.set(sid, s); }
     if (b.sl) s.name = b.sl.value; else if (b.sm && isQ(s.name)) s.name = b.sm.value;
     let f = s.films.get(b.film.value);
-    if (!f) { f = {id: qid(b.film.value), title: '', imdb: '', date: '', ord: null, notFilm: false}; s.films.set(b.film.value, f); }
+    if (!f) { f = {id: qid(b.film.value), title: '', imdb: '', date: '', ord: null, notFilm: false, types: new Set(), dur: 0}; s.films.set(b.film.value, f); }
     if (b.fl) f.title = b.fl.value; else if (b.fm && !f.title) f.title = b.fm.value;
-    if (b.type && NOT_FILM.has(qid(b.type.value))) f.notFilm = true;
+    if (b.type) { f.types.add(qid(b.type.value)); if (NOT_FILM.has(qid(b.type.value))) f.notFilm = true; }
+    const dur = b.dur ? parseFloat(b.dur.value) : NaN;
+    if (dur > 0 && (!f.dur || dur < f.dur)) f.dur = dur;
     if (b.im && /^tt\d+$/.test(b.im.value) && !f.imdb) f.imdb = b.im.value;
     if (b.d && (!f.date || b.d.value < f.date)) f.date = b.d.value;
     const o = b.o ? parseFloat(b.o.value) : NaN;
@@ -423,7 +435,7 @@ function buildSeries(rows, have) {
   }
   const today = new Date().toISOString().slice(0, 10), out = [];
   for (const s of map.values()) {
-    const films = [...s.films.values()].filter(f => !f.notFilm);
+    const films = [...s.films.values()].filter(f => !f.notFilm && (f.imdb || FILM.some(t => f.types.has(t))));
     if (films.length < 2) continue;
     for (const f of films) {
       f.year = f.date ? +f.date.slice(0, 4) : 0;
@@ -432,7 +444,11 @@ function buildSeries(rows, have) {
       if (!h && f.title) h = (byTitle.get(norm(f.title)) || []).find(x => !f.year || !x.year || Math.abs(x.year - f.year) <= 1);
       f.have = h || null;
       if (h && !f.title) f.title = h.title;
+      if (h && h.year) f.year = h.year;
       if (!f.title) f.title = f.imdb ? `(no English title on Wikidata, ${f.imdb})` : `(no English title on Wikidata)`;
+      // short film, animated short film, or under 40 minutes; television film
+      f.short = f.types.has('Q24862') || f.types.has('Q17517379') || (f.dur > 0 && f.dur < 40);
+      f.tv = f.types.has('Q506240');
       f.state = f.have ? 'have' : (!f.date || f.date.slice(0, 10) > today) ? 'soon' : 'miss';
     }
     const useOrd = films.every(f => f.ord !== null);
@@ -468,7 +484,8 @@ async function scan() {
     const res = await scanAll(() => run === scanRun);
     if (!res || run !== scanRun) return;
     series = res.series; libsRead = res.libs; owned = res.have.length; noImdb = res.noImdb;
-    if (!series.some(s => s.missN)) filter = 'all';
+    series.forEach(count);
+    if (filter !== 'ign' && !series.some(s => !ignS(s) && s.c.miss)) filter = 'all';
     $('when').textContent = 'Read ' + new Date().toLocaleString([], {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'});
     const notes = [...res.notes];
     if (noImdb) notes.push(`${pl(noImdb, 'movie')} in Plex ${noImdb === 1 ? 'has' : 'have'} no IMDb ID, so ${noImdb === 1 ? 'it' : 'they'} can only be matched by title and year.`);
@@ -496,37 +513,61 @@ function renderLibs() {
     return `<div class="librow${warn ? ' warn' : ''}"><span>${esc(l.title)}${servers > 1 ? ` <small style="color:var(--dim)">· ${esc(l.server)}</small>` : ''}</span><span>${esc(status)}</span></div>`;
   }).join('');
 }
+// What to leave out, kept on this computer: short / TV films, and films or
+// whole series the person chose to ignore.
+const readJSON = (k, d) => { try { return Object.assign(d, JSON.parse(local.get(k) || '{}')); } catch (e) { return d; } };
+const hide = readJSON('mm.hide', {short: true, tv: false, lists: true});
+// Studio catalogues Wikidata files as a "series": "list of Pixar films", "DreamWorks Animation feature films"...
+const isCatalog = s => /^lists? of\b|\bfilms$|\bfilmography\b|\bfeature film$/i.test(s.name);
+const ign = readJSON('mm.ignore', {films: [], series: []});
+const saveIgn = () => local.set('mm.ignore', JSON.stringify(ign));
+const isOut = f => (hide.short && f.short) || (hide.tv && f.tv);
+const ignF = f => ign.films.includes(f.id), ignS = s => ign.series.includes(s.id);
+const listOut = s => hide.lists && isCatalog(s);
+function count(s) {
+  const films = s.films.filter(f => !isOut(f)), live = films.filter(f => !ignF(f));
+  s.c = {have: live.filter(f => f.state === 'have').length, miss: live.filter(f => f.state === 'miss').length,
+    ignN: films.filter(ignF).length, outN: s.films.length - films.length};
+  return s.c;
+}
 const FILTERS = [
-  {k: 'miss', l: 'Missing films', fn: s => s.missN > 0, hint: 'Series you own part of, with the films you don\'t have.'},
-  {k: 'full', l: 'Complete', fn: s => !s.missN, hint: 'Series where you have every released film.'},
-  {k: 'all', l: 'All series', fn: () => true, hint: 'Every film series you own at least one film of.'},
+  {k: 'miss', l: 'Missing films', fn: s => !ignS(s) && !listOut(s) && s.c.have && s.c.miss > 0, hint: 'Series you own part of, with the films you don\'t have.'},
+  {k: 'full', l: 'Complete', fn: s => !ignS(s) && !listOut(s) && s.c.have && !s.c.miss, hint: 'Series where you have every released film (leaving out what is hidden or ignored).'},
+  {k: 'all', l: 'All series', fn: s => !ignS(s) && !listOut(s) && s.c.have, hint: 'Every film series you own at least one film of.'},
+  {k: 'ign', l: 'Ignored', fn: s => ignS(s) || s.c.ignN > 0, hint: 'Films and series you chose to ignore. Restore brings them back.'},
 ];
 const F = () => FILTERS.find(f => f.k === filter) || FILTERS[0];
 function shown() {
   const q = norm($('q').value), sort = $('sort').value;
   const list = series.filter(s => F().fn(s) && (!q || norm(s.name).includes(q) || s.films.some(f => norm(f.title).includes(q))));
   const byName = (a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: 'base'});
-  return list.sort(sort === 'name' ? byName : sort === 'new' ? (a, b) => b.newest - a.newest || byName(a, b) : (a, b) => b.missN - a.missN || byName(a, b));
+  return list.sort(sort === 'name' ? byName : sort === 'new' ? (a, b) => b.newest - a.newest || byName(a, b) : (a, b) => b.c.miss - a.c.miss || byName(a, b));
 }
-function filmRow(f) {
+function filmRow(f, restore, quiet) {
   const ic = {have: '✓', miss: '✗', soon: '…'}[f.state];
-  const sub = f.state === 'have' ? `In ${f.have.library}${f.have.title !== f.title ? ' as “' + f.have.title + '”' : ''}` : f.state === 'soon' ? (f.date ? 'Not released yet' : 'No release date on Wikidata') : 'Missing';
+  const kind = f.short ? ' · short film' : f.tv ? ' · TV film' : '';
+  const sub = (f.state === 'have' ? `In ${f.have.library}${f.have.title !== f.title ? ' as “' + f.have.title + '”' : ''}` : f.state === 'soon' ? (f.date ? 'Not released yet' : 'No release date on Wikidata') : 'Missing') + kind;
   const links = [f.imdb ? `<a href="https://www.imdb.com/title/${f.imdb}/" target="_blank" rel="noopener">IMDb</a>` : '', `<a href="https://www.wikidata.org/wiki/${esc(f.id)}" target="_blank" rel="noopener">Wikidata</a>`].filter(Boolean).join(' · ');
-  return `<div class="row ${f.state}"><span class="ic ${f.state}" aria-label="${f.state === 'have' ? 'You have it' : f.state === 'miss' ? 'Missing' : 'Not released'}">${ic}</span><span class="yr">${f.year || '—'}</span><span class="ft"><b>${esc(f.title)}</b><small>${esc(sub)}</small></span><span class="lk">${links}</span></div>`;
+  const btn = quiet ? '' : restore ? `<button class="ign" data-unfilm="${esc(f.id)}">Restore</button>` : f.state !== 'have' ? `<button class="ign" data-film="${esc(f.id)}" title="Don't count this film as missing">Ignore</button>` : '';
+  return `<div class="row ${f.state}"><span class="ic ${f.state}" aria-label="${f.state === 'have' ? 'You have it' : f.state === 'miss' ? 'Missing' : 'Not released'}">${ic}</span><span class="yr">${f.year || '—'}</span><span class="ft"><b>${esc(f.title)}</b><small>${esc(sub)}</small></span><span class="lk">${links}${btn}</span></div>`;
 }
 function render() {
-  const miss = series.reduce((t, s) => t + s.missN, 0);
-  $('nMiss').textContent = miss;
-  $('nPart').textContent = series.filter(s => s.missN).length;
-  $('nFull').textContent = series.filter(s => !s.missN).length;
+  series.forEach(count);
+  const vis = series.filter(s => !ignS(s) && !listOut(s) && s.c.have);
+  $('nMiss').textContent = vis.reduce((t, s) => t + s.c.miss, 0);
+  $('nPart').textContent = vis.filter(s => s.c.miss).length;
+  $('nFull').textContent = vis.filter(s => !s.c.miss).length;
   $('nOwned').textContent = owned;
   $('seg').innerHTML = FILTERS.map(f => { const n = series.filter(f.fn).length; return `<button data-f="${f.k}" aria-pressed="${filter === f.k}" class="${n ? '' : 'zero'}">${f.l}<em>${n}</em></button>`; }).join('');
-  $('hint').textContent = F().hint;
-  const soon = $('soon').checked, list = shown();
+  const outN = series.filter(s => !listOut(s)).reduce((t, s) => t + s.c.outN, 0), lists = series.filter(listOut).length;
+  $('hint').textContent = F().hint + (outN ? ` ${pl(outN, 'film')} hidden as short or TV ${outN === 1 ? 'film' : 'films'}.` : '') + (lists ? ` ${pl(lists, 'studio list')} hidden.` : '');
+  const soon = $('soon').checked, list = shown(), ignTab = filter === 'ign';
   $('list').innerHTML = list.map(s => {
-    const films = s.films.filter(f => soon || f.state !== 'soon');
-    const released = s.haveN + s.missN;
-    return `<article class="movie"><h3>${esc(s.name)} <span class="cnt ${s.missN ? 'part' : 'full'}">${s.haveN} of ${released}</span>${s.missN ? `<span class="dup">${s.missN} missing</span>` : ''}</h3>${films.map(filmRow).join('')}</article>`;
+    const whole = ignS(s);
+    const films = s.films.filter(f => !isOut(f) && (soon || f.state !== 'soon') && (ignTab && !whole ? ignF(f) : !ignF(f)));
+    const head = `<h3>${esc(s.name)} <span class="cnt ${s.c.miss ? 'part' : 'full'}">${s.c.have} of ${s.c.have + s.c.miss}</span>${s.c.miss ? `<span class="dup">${s.c.miss} missing</span>` : ''}${
+      whole ? `<button class="ign" data-unseries="${esc(s.id)}">Restore series</button>` : ignTab ? '' : `<button class="ign" data-series="${esc(s.id)}" title="Hide this whole series">Ignore series</button>`}</h3>`;
+    return `<article class="movie">${head}${films.map(f => filmRow(f, ignTab && !whole, whole)).join('')}</article>`;
   }).join('') || `<p class="empty">${series.length ? 'Nothing matches that search or filter.' : 'None of your movies is part of a film series on Wikidata.'}</p>`;
 }
 function toast(msg) {
@@ -544,9 +585,20 @@ $('rescan').addEventListener('click', scan);
 $('retry').addEventListener('click', scan);
 $('seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; render(); } });
 for (const id of ['sort', 'soon']) $(id).addEventListener('change', render);
+$('hShort').checked = hide.short; $('hTv').checked = hide.tv; $('hLists').checked = hide.lists;
+for (const [id, k] of [['hShort', 'short'], ['hTv', 'tv'], ['hLists', 'lists']]) $(id).addEventListener('change', () => { hide[k] = $(id).checked; local.set('mm.hide', JSON.stringify(hide)); render(); });
+$('list').addEventListener('click', e => {
+  const b = e.target.closest('button.ign'); if (!b) return;
+  const d = b.dataset, drop = (a, v) => a.splice(a.indexOf(v), 1);
+  if (d.film) { ign.films.push(d.film); toast('Ignored. Find it under Ignored.'); }
+  else if (d.unfilm) drop(ign.films, d.unfilm);
+  else if (d.series) { ign.series.push(d.series); toast('Series ignored. Find it under Ignored.'); }
+  else if (d.unseries) drop(ign.series, d.unseries);
+  saveIgn(); render();
+});
 $('q').addEventListener('input', render);
 $('copy').addEventListener('click', () => {
-  const lines = shown().flatMap(s => s.films.filter(f => f.state === 'miss').map(f => [f.title + (f.year ? ' (' + f.year + ')' : ''), s.name, f.imdb ? 'https://www.imdb.com/title/' + f.imdb + '/' : ''].join('\t')));
+  const lines = shown().filter(s => !ignS(s) && !listOut(s)).flatMap(s => s.films.filter(f => f.state === 'miss' && !isOut(f) && !ignF(f)).map(f => [f.title + (f.year ? ' (' + f.year + ')' : ''), s.name, f.imdb ? 'https://www.imdb.com/title/' + f.imdb + '/' : ''].join('\t')));
   copyText(lines.join('\n'), lines.length ? `Copied ${pl(lines.length, 'film')}` : 'Nothing to copy');
 });
 $('keep').checked = local.get('mm.keep') !== '0';
