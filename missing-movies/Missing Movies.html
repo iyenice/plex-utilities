@@ -116,6 +116,11 @@ h1{white-space:nowrap}
 .cnt.full{border-color:rgba(127,209,155,.5);color:#7fd19b}
 .chk{display:flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 11px;font-size:13.5px;cursor:pointer;white-space:nowrap}
 .chk input{accent-color:var(--accent);margin:0}
+.cp{font:600 11.5px "Segoe UI",system-ui,sans-serif;background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:3px 9px;margin-right:6px;white-space:nowrap;min-height:28px}
+.cp:hover{border-color:var(--accent);color:var(--accent)}
+.lk{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:4px 0}
+.cps{display:inline-flex;margin-right:6px}
+@media (max-width:640px){.row{grid-template-columns:22px 44px 1fr}.lk{grid-column:2 / -1;justify-content:flex-start}}
 .ign{font:600 11.5px "Segoe UI",system-ui,sans-serif;background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--dim);padding:3px 9px;margin-left:8px;white-space:nowrap;min-height:28px}
 .ign:hover{border-color:var(--accent);color:var(--accent)}
 .movie h3 .ign{margin-left:auto}
@@ -180,6 +185,7 @@ h1{white-space:nowrap}
       <label class="chk"><input type="checkbox" id="soon"> Show films not released yet</label>
       <input class="search" id="q" type="search" placeholder="Search series or film" aria-label="Search series or film">
       <button class="btn" id="copy">Copy missing list</button>
+      <button class="btn" id="copyIds" title="IMDb IDs of the missing films shown, one per line">Copy IMDb IDs</button>
     </div>
     <p class="meta" id="when"></p>
     <details class="eps libs" id="libs"><summary id="libsSum"></summary><div id="libsList"></div></details>
@@ -549,7 +555,8 @@ function filmRow(f, restore, quiet) {
   const sub = (f.state === 'have' ? `In ${f.have.library}${f.have.title !== f.title ? ' as “' + f.have.title + '”' : ''}` : f.state === 'soon' ? (f.date ? 'Not released yet' : 'No release date on Wikidata') : 'Missing') + kind;
   const links = [f.imdb ? `<a href="https://www.imdb.com/title/${f.imdb}/" target="_blank" rel="noopener">IMDb</a>` : '', `<a href="https://www.wikidata.org/wiki/${esc(f.id)}" target="_blank" rel="noopener">Wikidata</a>`].filter(Boolean).join(' · ');
   const btn = quiet ? '' : restore ? `<button class="ign" data-unfilm="${esc(f.id)}">Restore</button>` : f.state !== 'have' ? `<button class="ign" data-film="${esc(f.id)}" title="Don't count this film as missing">Ignore</button>` : '';
-  return `<div class="row ${f.state}"><span class="ic ${f.state}" aria-label="${f.state === 'have' ? 'You have it' : f.state === 'miss' ? 'Missing' : 'Not released'}">${ic}</span><span class="yr">${f.year || '—'}</span><span class="ft"><b>${esc(f.title)}</b><small>${esc(sub)}</small></span><span class="lk">${links}${btn}</span></div>`;
+  const cp = `<button class="cp" data-copy="${esc(f.title + (f.year ? ' (' + f.year + ')' : ''))}" data-what="Name" title="Copy the film's name and year">Copy name</button>${f.imdb ? `<button class="cp" data-copy="${f.imdb}" data-what="IMDb ID" title="Copy the IMDb ID only">Copy IMDb ID</button>` : ''}`;
+  return `<div class="row ${f.state}"><span class="ic ${f.state}" aria-label="${f.state === 'have' ? 'You have it' : f.state === 'miss' ? 'Missing' : 'Not released'}">${ic}</span><span class="yr">${f.year || '—'}</span><span class="ft"><b>${esc(f.title)}</b><small>${esc(sub)}</small></span><span class="lk"><span class="cps">${cp}</span>${links}${btn}</span></div>`;
 }
 function render() {
   series.forEach(count);
@@ -588,6 +595,8 @@ for (const id of ['sort', 'soon']) $(id).addEventListener('change', render);
 $('hShort').checked = hide.short; $('hTv').checked = hide.tv; $('hLists').checked = hide.lists;
 for (const [id, k] of [['hShort', 'short'], ['hTv', 'tv'], ['hLists', 'lists']]) $(id).addEventListener('change', () => { hide[k] = $(id).checked; local.set('mm.hide', JSON.stringify(hide)); render(); });
 $('list').addEventListener('click', e => {
+  const c = e.target.closest('button.cp');
+  if (c) { copyText(c.dataset.copy, `${c.dataset.what} copied: ${c.dataset.copy}`); return; }
   const b = e.target.closest('button.ign'); if (!b) return;
   const d = b.dataset, drop = (a, v) => a.splice(a.indexOf(v), 1);
   if (d.film) { ign.films.push(d.film); toast('Ignored. Find it under Ignored.'); }
@@ -600,6 +609,10 @@ $('q').addEventListener('input', render);
 $('copy').addEventListener('click', () => {
   const lines = shown().filter(s => !ignS(s) && !listOut(s)).flatMap(s => s.films.filter(f => f.state === 'miss' && !isOut(f) && !ignF(f)).map(f => [f.title + (f.year ? ' (' + f.year + ')' : ''), s.name, f.imdb ? 'https://www.imdb.com/title/' + f.imdb + '/' : ''].join('\t')));
   copyText(lines.join('\n'), lines.length ? `Copied ${pl(lines.length, 'film')}` : 'Nothing to copy');
+});
+$('copyIds').addEventListener('click', () => {
+  const ids = [...new Set(shown().filter(s => !ignS(s) && !listOut(s)).flatMap(s => s.films.filter(f => f.state === 'miss' && !isOut(f) && !ignF(f) && f.imdb).map(f => f.imdb)))];
+  copyText(ids.join('\n'), ids.length ? `Copied ${pl(ids.length, 'IMDb ID')}` : 'Nothing to copy');
 });
 $('keep').checked = local.get('mm.keep') !== '0';
 if (token) start(); else view('vSignedOut');
