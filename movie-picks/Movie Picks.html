@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Movie Picks</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2317191d'/%3E%3Crect x='6' y='8' width='20' height='4' rx='1.5' fill='%23e8a317'/%3E%3Crect x='6' y='14' width='14' height='4' rx='1.5' fill='%23e8a317'/%3E%3Crect x='6' y='20' width='17' height='4' rx='1.5' fill='%23e8a317'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#131518;--panel:#1b1e23;--line:#2b3038;--text:#e9ebee;--dim:#98a0ac;--accent:#e8a317;--accent-ink:#1a1405;--have:#2c323b;--bad:#ff8a70}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+select{color-scheme:dark}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1100px;margin:0 auto;padding:0 22px 48px}
+header{position:sticky;top:0;z-index:5;background:rgba(19,21,24,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:14px;padding-top:14px;padding-bottom:14px}
+.mark{display:flex;flex-direction:column;gap:3px}
+.mark i{display:block;height:4px;border-radius:2px;background:var(--accent)}
+h1{font-size:17px;font-weight:650;margin:0}
+.who{margin-left:auto;display:flex;align-items:center;gap:10px;color:var(--dim);font-size:13.5px;min-width:0}
+.who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:7px 13px;font-size:13.5px;white-space:nowrap;min-height:36px}
+.btn:hover{border-color:#414855}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:650}
+.btn.big{padding:12px 22px;font-size:15.5px;border-radius:10px}
+.btn:disabled{opacity:.5;cursor:default}
+.center{max-width:480px;margin:11vh auto 0;text-align:center}
+.center h2{font-size:25px;font-weight:650;margin:0 0 10px}
+.center p{color:var(--dim);margin:0 0 24px}
+.center .small{font-size:13px;margin-top:22px}
+.err{color:var(--bad);margin:16px 0 0}
+.linkbtn{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.bar{height:6px;border-radius:3px;background:var(--have);overflow:hidden;margin:20px 0 10px}
+.bar b{display:block;height:100%;width:35%;background:var(--accent);animation:slide 1.2s ease-in-out infinite}
+@keyframes slide{0%{margin-left:-35%}100%{margin-left:100%}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.stats{display:flex;gap:12px;margin:22px 0 16px;flex-wrap:wrap}
+.stat{flex:1 1 150px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.stat b{display:block;font-size:28px;font-weight:650;line-height:1.1;font-variant-numeric:tabular-nums}
+.stat.hot b{color:var(--accent)}
+.stat span{color:var(--dim);font-size:13px}
+.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:3px;gap:2px}
+.seg button{border:0;background:none;border-radius:6px;padding:5px 11px;font-size:13.5px;color:var(--dim)}
+.seg button[aria-pressed=true]{background:var(--have);color:var(--text)}
+.seg button em{font-style:normal;opacity:.7;margin-left:4px;font-variant-numeric:tabular-nums}
+.search{flex:1 1 180px;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 11px;font-size:13.5px}
+.sel{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 9px;font-size:13.5px}
+.notes{color:var(--bad);font-size:13px;margin:10px 0}
+.meta{color:var(--dim);font-size:12.5px;margin:4px 0 6px}
+.movie{padding:14px 0;border-bottom:1px solid var(--line)}
+.movie h3{margin:0 0 6px;font-size:15.5px;font-weight:600;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.movie h3 small{font-weight:400;color:var(--dim);font-size:13px}
+.dup{font-size:11.5px;font-weight:650;padding:1px 8px;border-radius:20px;background:rgba(232,163,23,.12);color:var(--accent);border:1px solid rgba(232,163,23,.5)}
+.file{display:grid;grid-template-columns:64px 1fr auto;gap:10px;align-items:center;padding:5px 0}
+.res{text-align:center;font-size:12px;font-weight:700;padding:2px 0;border-radius:6px;background:var(--have);color:var(--text)}
+.res.r4k{background:var(--accent);color:var(--accent-ink)}
+.path{font:13px/1.4 Consolas,"Cascadia Mono",monospace;overflow-wrap:anywhere;color:#d6dae0}
+.path b{color:var(--accent);font-weight:600}
+.info{color:var(--dim);font-size:12.5px;white-space:nowrap;text-align:right}
+.copy1{font:600 11.5px "Segoe UI",system-ui,sans-serif;background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:2px 8px;margin-left:8px;vertical-align:1px;white-space:nowrap}
+.copy1:hover{border-color:var(--accent);color:var(--accent)}
+.disk{margin-top:18px}
+.disk h2{font-size:16px;margin:0 0 6px;padding:8px 0;border-bottom:1px solid var(--line);color:var(--accent)}
+.disk h2 small{color:var(--dim);font-weight:400;font-size:13px}
+.ftitle{display:block;font:600 14px "Segoe UI",system-ui,sans-serif;color:var(--text);margin-bottom:1px}
+.info{white-space:normal;max-width:330px}
+.kind{display:flex;flex-wrap:wrap;margin-top:22px;width:fit-content;max-width:100%}
+.kind button{font-size:14.5px;padding:7px 16px;font-weight:600}
+.stats{margin-top:14px}
+.sub{color:var(--dim);font-size:13px;margin:-2px 0 4px}
+details.eps{margin:4px 0 2px}
+details.eps summary{cursor:pointer;color:var(--dim);font-size:13px;padding:3px 0}
+details.eps summary:hover{color:var(--text)}
+.chk{display:flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 11px;font-size:13.5px;cursor:pointer;white-space:nowrap}
+.chk input{accent-color:var(--accent);margin:0}
+.chk em{font-style:normal;color:var(--dim);font-variant-numeric:tabular-nums}
+.dup.split{background:rgba(255,138,112,.12);color:var(--bad);border-color:rgba(255,138,112,.55)}
+.dup.same{background:rgba(120,190,255,.12);color:#8cc8ff;border-color:rgba(120,190,255,.5)}
+.itag{font:600 11px "Segoe UI",system-ui,sans-serif;color:#8cc8ff;border:1px solid rgba(120,190,255,.5);border-radius:10px;padding:0 6px;margin-left:8px;white-space:nowrap}
+.seg.show{flex-wrap:wrap;margin-bottom:6px}
+.seg.show button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.seg.show button.zero{opacity:.45}
+.hint{color:var(--dim);font-size:13px;margin:2px 0 12px;min-height:1.4em}
+.res.rx{background:none;border:1px dashed #4a515c;color:var(--dim);font-weight:600}
+.file.extra .path{color:var(--dim)}
+.itag.xtag{color:var(--dim);border-color:#4a515c}
+.libs{margin:0 0 10px}
+.librow{display:grid;grid-template-columns:1fr auto;gap:10px;font-size:13px;padding:3px 0;border-bottom:1px solid var(--line)}
+.librow span:last-child{color:var(--dim);text-align:right}
+.librow.warn span:last-child{color:var(--bad)}
+.dup.sep{background:none;color:var(--dim);border-color:#4a515c}
+.ephead{margin:8px 0 0;font-size:13.5px;font-weight:600;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.empty{color:var(--dim);text-align:center;padding:46px 0}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 15px;border-radius:8px;font-size:13.5px;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.on{opacity:1}
+[hidden]{display:none!important}
+h1{white-space:nowrap}
+@media (max-width:480px){#user{display:none}header .wrap{gap:10px}.who{gap:6px}.who .btn{padding:7px 10px}}
+@media (max-width:640px){.file{grid-template-columns:56px 1fr}.info{grid-column:2;text-align:left;white-space:normal}}
+.row{display:grid;grid-template-columns:22px 52px 1fr auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid #20242a}
+.row:first-of-type{border-top:0}
+.ic{font-weight:700;text-align:center}
+.ic.have{color:#7fd19b}.ic.miss{color:var(--accent)}.ic.soon{color:var(--dim)}
+.yr{color:var(--dim);font-variant-numeric:tabular-nums;font-size:13px}
+.ft{min-width:0}.ft b{font-weight:500}.ft small{display:block;color:var(--dim);font-size:12px}
+.row.miss .ft b{color:var(--accent);font-weight:600}
+.row.soon .ft b{color:var(--dim)}
+.lk{font-size:12px;color:var(--dim);white-space:nowrap}
+.lk a{color:var(--dim)}.lk a:hover{color:var(--text)}
+.cnt{font-size:12px;font-weight:650;padding:1px 9px;border-radius:20px;border:1px solid #4a515c;color:var(--dim)}
+.cnt.part{border-color:rgba(232,163,23,.55);color:var(--accent);background:rgba(232,163,23,.1)}
+.cnt.full{border-color:rgba(127,209,155,.5);color:#7fd19b}
+.chk{display:flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 11px;font-size:13.5px;cursor:pointer;white-space:nowrap}
+.chk input{accent-color:var(--accent);margin:0}
+.cp{font:600 11.5px "Segoe UI",system-ui,sans-serif;background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:3px 9px;margin-right:6px;white-space:nowrap;min-height:28px}
+.cp:hover{border-color:var(--accent);color:var(--accent)}
+.lk{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:4px 0}
+.cps{display:inline-flex;margin-right:6px}
+@media (max-width:640px){.row{grid-template-columns:22px 44px 1fr}.lk{grid-column:2 / -1;justify-content:flex-start}}
+.ign{font:600 11.5px "Segoe UI",system-ui,sans-serif;background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--dim);padding:3px 9px;margin-left:8px;white-space:nowrap;min-height:28px}
+.ign:hover{border-color:var(--accent);color:var(--accent)}
+.movie h3 .ign{margin-left:auto}
+.pick{display:grid;grid-template-columns:52px 1fr;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.sc{display:flex;flex-direction:column;align-items:center;justify-content:center;height:52px;border-radius:10px;background:var(--panel);border:1px solid var(--line);font-weight:700;font-size:18px;font-variant-numeric:tabular-nums}
+.sc small{font-size:9.5px;font-weight:600;color:var(--dim);letter-spacing:.02em}
+.sc.hi{border-color:rgba(127,209,155,.55);color:#7fd19b}.sc.mid{border-color:rgba(232,163,23,.55);color:var(--accent)}
+.pt{margin:0 0 2px;font-size:15.5px;font-weight:600}.pt small{font-weight:400;color:var(--dim);font-size:13px;margin-left:6px}
+.pm{color:var(--dim);font-size:13px}
+.why{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0}
+.why span{font-size:11.5px;font-weight:600;padding:1px 9px;border-radius:20px;border:1px solid #4a515c;color:var(--dim)}
+.why .w-dir{border-color:rgba(232,163,23,.55);color:var(--accent);background:rgba(232,163,23,.08)}
+.why .w-osc{border-color:rgba(140,200,255,.5);color:#8cc8ff}
+.why .w-gen{border-color:rgba(127,209,155,.45);color:#7fd19b}
+.acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.acts a{font-size:12px;color:var(--dim);margin-left:4px}.acts a:hover{color:var(--text)}
+.src{color:var(--dim);font-size:12.5px;margin:6px 0 14px}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="mark" aria-hidden="true" style="width:22px"><i></i><i style="width:70%"></i><i style="width:85%"></i></div>
+  <h1>Movie Picks</h1>
+  <div class="who" id="who" hidden>
+    <span id="user"></span>
+    <button class="btn" id="rescan">Rescan</button>
+    <button class="btn" id="logout">Sign out</button>
+  </div>
+</div></header>
+
+<main class="wrap">
+  <section class="center" id="vSignedOut" hidden>
+    <h2>What should you watch next?</h2>
+    <p>Sign in with your Plex account. This page learns the directors and genres you collect and suggests well-reviewed films from 1980 on that you don't have yet.</p>
+    <button class="btn primary big" id="login">Sign in with Plex</button>
+    <p class="small" style="margin-top:14px"><label style="cursor:pointer"><input type="checkbox" id="keep" checked style="accent-color:var(--accent)"> Keep me signed in on this computer</label></p>
+    <p class="err" id="loginErr" hidden></p>
+    <p class="small">Sign-in happens on plex.tv. This page never sees your password. It talks to plex.tv, your Plex servers and Wikidata (only IMDb IDs are sent there).</p>
+  </section>
+
+  <section class="center" id="vLogin" hidden>
+    <h2>Finish signing in</h2>
+    <p>A plex.tv tab has opened. Sign in there, then come back to this tab; it continues by itself.</p>
+    <div class="bar"><b></b></div>
+    <p class="small"><a class="linkbtn" id="reopen" target="_blank" rel="noopener" href="#">Open the sign-in page again</a> &nbsp;·&nbsp; <button class="linkbtn" id="cancel">Cancel</button></p>
+  </section>
+
+  <section class="center" id="vScan" hidden>
+    <h2>Reading your files</h2>
+    <div class="bar"><b></b></div>
+    <p id="phase"></p>
+  </section>
+
+  <section class="center" id="vError" hidden>
+    <h2>The scan didn't finish</h2>
+    <p class="err" id="scanErr"></p>
+    <p style="margin-top:22px"><button class="btn primary" id="retry">Try again</button></p>
+  </section>
+  <section id="vResults" hidden>
+    <div class="stats">
+      <div class="stat hot"><b id="nPicks">0</b><span>films suggested</span></div>
+      <div class="stat"><b id="nDirs">0</b><span>directors you collect</span></div>
+      <div class="stat"><b id="nPool">0</b><span>acclaimed films checked</span></div>
+      <div class="stat"><b id="nOwned">0</b><span>movies in your library</span></div>
+    </div>
+    <div class="notes" id="notes" hidden></div>
+    <div class="seg show" id="seg" role="group" aria-label="Show"></div>
+    <p class="hint" id="hint"></p>
+    <div class="tools">
+      <select class="sel" id="from" aria-label="Released from"><option value="1980">1980 and later</option><option value="1990">1990 and later</option><option value="2000">2000 and later</option><option value="2010">2010 and later</option><option value="2020">2020 and later</option></select>
+      <select class="sel" id="genre" aria-label="Genre"></select>
+      <select class="sel" id="min" aria-label="Minimum Metacritic score"><option value="0">Any score</option><option value="70">Metacritic 70+</option><option value="80" selected>Metacritic 80+</option><option value="90">Metacritic 90+</option></select>
+      <input class="search" id="q" type="search" placeholder="Search title, director or genre" aria-label="Search title, director or genre">
+      <button class="btn" id="copy">Copy list</button>
+      <button class="btn" id="copyIds" title="IMDb IDs of the films shown, one per line">Copy IMDb IDs</button>
+    </div>
+    <p class="meta" id="when"></p>
+    <details class="eps libs" id="libs"><summary id="libsSum"></summary><div id="libsList"></div></details>
+    <div id="list"></div>
+    <p class="src">Data from Wikidata: directors, genres, Metacritic scores and Oscar Best Picture nominations. Only IMDb IDs of your movies are sent there.</p>
+  </section>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const T = window.__MP2 || {};                      // test hook: base URLs of a fake Plex
+const PLEXTV = T.plextv || 'https://plex.tv';
+const PRODUCT = 'Movie Picks';
+
+// The client id is not secret and is kept. The sign-in is kept in localStorage
+// ("Keep me signed in", the default) so it survives closing the browser, or only
+// in this tab if that box is unticked. Sign out removes it from both.
+const mem = {};
+const local = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return mem[k] || null; } },
+  set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch (e) {} },
+  del(k) { delete mem[k]; try { localStorage.removeItem(k); } catch (e) {} },
+};
+const tab = {
+  get(k) { try { return sessionStorage.getItem(k); } catch (e) { return mem['t.' + k] || null; } },
+  set(k, v) { mem['t.' + k] = v; try { sessionStorage.setItem(k, v); } catch (e) {} },
+  del(k) { delete mem['t.' + k]; try { sessionStorage.removeItem(k); } catch (e) {} },
+};
+let clientId = local.get('pk.clientId');
+if (!clientId) {
+  clientId = 'movie-picks-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  local.set('pk.clientId', clientId);
+}
+let token = tab.get('pk.token') || local.get('pk.token'), user = tab.get('pk.user') || local.get('pk.user') || '';
+const saveAuth = (k, v) => { tab.set(k, v); if (local.get('pk.keep') === '1') local.set(k, v); };
+let libsRead = [], picks = [], dirsN = 0, poolN = 0, owned = 0, filter = 'you', loginRun = 0, scanRun = 0, scanning = false;
+
+async function plex(url, params, opt = {}) {
+  const q = new URLSearchParams({'X-Plex-Product': PRODUCT, 'X-Plex-Version': '1.0', 'X-Plex-Client-Identifier': clientId,
+    'X-Plex-Platform': 'Web', 'X-Plex-Device-Name': PRODUCT, ...params});
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), opt.timeout || 40000);
+  try {
+    const r = await fetch(url + (url.includes('?') ? '&' : '?') + q, {method: opt.method || 'GET', body: opt.body, headers: {Accept: 'application/json'}, signal: ctl.signal, cache: 'no-store'});
+    if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status + ' from ' + new URL(url).host), {status: r.status});
+    return opt.noBody ? null : await r.json();
+  } finally { clearTimeout(timer); }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const num = v => (v === undefined || v === null || v === '' || isNaN(+v)) ? null : +v;
+
+// ---- sign-in (same flow as Missing Seasons) -------------------------------
+async function login() {
+  const run = ++loginRun;
+  $('loginErr').hidden = true;
+  const win = window.open('', '_blank');
+  let pin;
+  try {
+    pin = await plex(PLEXTV + '/api/v2/pins', {}, {method: 'POST', body: new URLSearchParams({strong: 'true'})});
+    if (!pin.code) throw new Error('no code');
+  } catch (e) {
+    if (win) win.close();
+    $('loginErr').hidden = false; $('loginErr').textContent = "Couldn't reach plex.tv. Check your connection and try again.";
+    return;
+  }
+  const q = new URLSearchParams({clientID: clientId, code: pin.code, 'context[device][product]': PRODUCT});
+  const url = 'https://app.plex.tv/auth#?' + q.toString().replace(/\+/g, '%20');
+  $('reopen').href = url;
+  if (win) win.location = url;
+  view('vLogin');
+  const until = Date.now() + 10 * 60000;
+  while (Date.now() < until && run === loginRun) {
+    await sleep(2000);
+    if (run !== loginRun) return;
+    let got;
+    try { got = await plex(`${PLEXTV}/api/v2/pins/${pin.id}`, {code: pin.code}); }
+    catch (e) { if (e.status === 404) break; continue; }
+    if (got.authToken) { token = got.authToken; local.set('pk.keep', $('keep').checked ? '1' : '0'); saveAuth('pk.token', token); loginRun++; start(); return; }
+  }
+  if (run === loginRun) { loginRun++; signedOut("Sign-in wasn't finished in time. Try again."); }
+}
+function signedOut(msg) {
+  scanRun++; scanning = false; token = null; user = ''; picks = []; libsRead = [];
+  tab.del('pk.token'); tab.del('pk.user'); local.del('pk.token'); local.del('pk.user');
+  $('who').hidden = true;
+  $('loginErr').hidden = !msg; $('loginErr').textContent = msg || '';
+  view('vSignedOut');
+}
+async function start() {
+  $('who').hidden = false; $('user').textContent = user;
+  scan();
+  try {
+    const u = await plex(PLEXTV + '/api/v2/user', {'X-Plex-Token': token});
+    user = u.title || u.username || u.email || ''; saveAuth('pk.user', user); $('user').textContent = user;
+  } catch (e) { if (e.status === 401) signedOut('Plex no longer accepts the saved sign-in. Please sign in again.'); }
+}
+
+// ---- scan ---------------------------------------------------------------
+async function pickConnection(srv) {
+  const cands = [], seen = new Set();
+  const add = (uri, rank) => { uri = (uri || '').replace(/\/+$/, ''); if (uri && !seen.has(uri)) { seen.add(uri); cands.push({uri, rank}); } };
+  for (const c of srv.connections || []) {
+    if (c.relay) add(c.uri, 4);
+    else if (c.local) { add(c.uri, 0); if (c.address && c.port && location.protocol !== 'https:') add(`http://${c.address}:${c.port}`, 1); }
+    else add(c.uri, 2);
+  }
+  if (!cands.length) throw new Error('no addresses published');
+  await Promise.all(cands.map(async c => {
+    try { await plex(c.uri + '/identity', {'X-Plex-Token': srv.accessToken}, {timeout: 6000, noBody: true}); c.ok = true; } catch (e) {}
+  }));
+  const good = cands.filter(c => c.ok).sort((a, b) => a.rank - b.rank)[0];
+  if (!good) throw new Error(`server did not answer on any of its ${cands.length} addresses`);
+  return good.uri;
+}
+
+// "4k", "1080", "720", "480", "sd" (Plex) -> label and sort rank
+
+// ---- read the movie libraries ---------------------------------------------
+function imdbOf(it) {
+  for (const g of it.Guid || []) { const m = /^imdb:\/\/(tt\d+)$/.exec(g.id || ''); if (m) return m[1]; }
+  const m = /imdb:\/\/(tt\d+)/.exec(it.guid || '');
+  return m ? m[1] : '';
+}
+const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(the|a|an) /, '');
+
+async function readMovies(alive) {
+  const notes = [], have = [], libs = [];
+  const servers = (await plex(PLEXTV + '/api/v2/resources', {'X-Plex-Token': token, includeHttps: 1, includeRelay: 1}))
+    .filter(r => String(r.provides || '').split(',').map(s => s.trim()).includes('server'))
+    .sort((a, b) => (b.owned ? 1 : 0) - (a.owned ? 1 : 0));
+  if (!servers.length) throw new Error('No Plex Media Server is linked to this account.');
+  let reached = 0;
+  for (const srv of servers) {
+    $('phase').textContent = `Connecting to ${srv.name}…`;
+    let base;
+    try { base = await pickConnection(srv); } catch (e) { notes.push(`Couldn't reach ${srv.name}: ${e.message}.`); continue; }
+    reached++;
+    const auth = {'X-Plex-Token': srv.accessToken};
+    let sections;
+    try { sections = (await plex(base + '/library/sections', auth)).MediaContainer.Directory || []; }
+    catch (e) { notes.push(`Couldn't list libraries on ${srv.name}: ${e.message}.`); continue; }
+    for (const sec of sections.filter(d => d.type !== 'movie')) libs.push({server: srv.name, title: sec.title, type: sec.type, skipped: true});
+    for (const sec of sections.filter(d => d.type === 'movie')) {
+      if (!alive()) return null;
+      const lib = {server: srv.name, title: sec.title, type: sec.type, read: 0, total: null};
+      libs.push(lib);
+      const at = `${base}/library/sections/${encodeURIComponent(sec.key)}/all`;
+      try {
+        for (let start = 0; start < 5000000;) {
+          $('phase').textContent = `Reading ${sec.title} on ${srv.name}… ${start} movies`;
+          const c = (await plex(at, {...auth, type: 1, includeGuids: 1, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': 500,
+            excludeElements: 'Media,Role,Director,Writer,Genre,Country,Collection,Similar,Label,Producer', excludeFields: 'summary,tagline,thumb,art'}, {timeout: 120000})).MediaContainer || {};
+          const got = c.Metadata || [];
+          for (const it of got) have.push({title: it.title || '', year: num(it.year) || 0, imdb: imdbOf(it), library: sec.title, server: srv.name});
+          start += got.length; lib.read = start;
+          const total = num(c.totalSize);
+          if (total !== null) lib.total = total;
+          if (!got.length || (total !== null ? start >= total : got.length < 500)) break;
+        }
+      } catch (e) { lib.error = e.message; notes.push(`Couldn't finish library ${sec.title} (read ${lib.read}): ${e.message}.`); }
+    }
+  }
+  if (!reached) throw new Error("Couldn't reach your Plex server. Check that it is running and this computer is online.");
+  return {have, notes, libs};
+}
+
+// ---- ask Wikidata which series those films belong to ------------------------
+const WIKIDATA = T.wikidata || 'https://query.wikidata.org/sparql';
+async function sparql(query) {
+  for (let attempt = 0; ; attempt++) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 90000);
+    try {
+      const r = await fetch(WIKIDATA, {method: 'POST', body: new URLSearchParams({query}), headers: {Accept: 'application/sparql-results+json'}, signal: ctl.signal});
+      if ((r.status === 429 || r.status >= 500) && attempt < 2) { await sleep(4000 * (attempt + 1)); continue; }
+      if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status + ' from Wikidata'), {wikidata: true});
+      return (await r.json()).results.bindings;
+    } catch (e) {
+      if (attempt < 2 && (e.name === 'AbortError' || e.name === 'TypeError')) { await sleep(4000); continue; }
+      e.wikidata = true; throw e;
+    } finally { clearTimeout(timer); }
+  }
+}
+// ---- what you collect, and what's worth watching ---------------------------
+const FILMTYPES = 'wd:Q11424 wd:Q202866 wd:Q24869 wd:Q93204';
+const qid = u => String(u).replace(/^.*\//, '');
+const ids = a => a.map(i => '"' + i + '"').join(' ');
+const ents = a => a.map(i => 'wd:' + i).join(' ');
+const qMine = im => `SELECT ?im ?dir ?g WHERE { VALUES ?im { ${ids(im)} } ?f wdt:P345 ?im. OPTIONAL { ?f wdt:P57 ?dir. } OPTIONAL { ?f wdt:P136 ?g. } }`;
+// every film since 1980 with a Metacritic score (about 30,000 rows, one quick query)
+const qMeta = `SELECT ?f ?im ?score ?d WHERE { ?f p:P444 ?st. ?st ps:P444 ?score; pq:P447 wd:Q150248.
+  ?f wdt:P345 ?im; wdt:P577 ?d; wdt:P31 ?t. VALUES ?t { ${FILMTYPES} } FILTER(YEAR(?d) >= 1980) }`;
+// Oscar Best Picture nominees and winners since 1980
+const qOscar = prop => `SELECT ?f ?im ?d WHERE { ?f wdt:${prop} wd:Q102427; wdt:P345 ?im; wdt:P577 ?d. FILTER(YEAR(?d) >= 1980) }`;
+const qByDir = dirs => `SELECT ?f ?im ?d ?dir WHERE { VALUES ?dir { ${ents(dirs)} } ?f wdt:P57 ?dir; wdt:P345 ?im; wdt:P577 ?d; wdt:P31 ?t.
+  VALUES ?t { ${FILMTYPES} } FILTER(YEAR(?d) >= 1980) }`;
+const qDetails = fs => `SELECT ?f ?fl ?fm ?dir ?dl ?dm ?g ?gl ?dur WHERE { VALUES ?f { ${ents(fs)} }
+  OPTIONAL { ?f rdfs:label ?fl. FILTER(LANG(?fl) = "en") } OPTIONAL { ?f rdfs:label ?fm. FILTER(LANG(?fm) = "mul") }
+  OPTIONAL { ?f wdt:P57 ?dir. OPTIONAL { ?dir rdfs:label ?dl. FILTER(LANG(?dl) = "en") } OPTIONAL { ?dir rdfs:label ?dm. FILTER(LANG(?dm) = "mul") } }
+  OPTIONAL { ?f wdt:P136 ?g. OPTIONAL { ?g rdfs:label ?gl. FILTER(LANG(?gl) = "en") } }
+  OPTIONAL { ?f wdt:P2047 ?dur. } }`;
+const MAX_DIRS = 60, MAX_DETAILS = 1500;
+
+async function recommend(have, alive) {
+  const mine = new Set(have.map(h => h.imdb).filter(Boolean));
+  const myIds = [...mine], dirCount = new Map(), genreCount = new Map();
+  for (let i = 0; i < myIds.length; i += 300) {
+    if (!alive()) return null;
+    $('phase').textContent = `Learning what you collect… ${Math.min(i + 300, myIds.length)} of ${myIds.length} movies`;
+    const seenD = new Set(), seenG = new Set();
+    for (const b of await sparql(qMine(myIds.slice(i, i + 300)))) {
+      if (b.dir && !seenD.has(b.im.value + b.dir.value)) { seenD.add(b.im.value + b.dir.value); dirCount.set(qid(b.dir.value), (dirCount.get(qid(b.dir.value)) || 0) + 1); }
+      if (b.g && !seenG.has(b.im.value + b.g.value)) { seenG.add(b.im.value + b.g.value); genreCount.set(qid(b.g.value), (genreCount.get(qid(b.g.value)) || 0) + 1); }
+    }
+  }
+  const pool = new Map();   // film qid -> candidate
+  const add = (b) => {
+    const id = qid(b.f.value), im = b.im.value;
+    if (!/^tt\d+$/.test(im) || mine.has(im)) return null;
+    let c = pool.get(id);
+    if (!c) { c = {id, imdb: im, year: 9999, meta: 0, oscar: '', byDir: new Set(), title: '', dirs: new Map(), genres: new Map(), dur: 0}; pool.set(id, c); }
+    if (b.d) c.year = Math.min(c.year, +b.d.value.slice(0, 4));
+    return c;
+  };
+  if (!alive()) return null;
+  $('phase').textContent = 'Collecting acclaimed films on Wikidata… (the first run can take up to half a minute)';
+  for (const b of await sparql(qMeta)) {
+    const m = /^(\d+)\s*\/\s*100$/.exec(b.score.value.trim());
+    const c = m && add(b);
+    if (c) c.meta = Math.max(c.meta, +m[1]);
+  }
+  for (const b of await sparql(qOscar('P1411'))) { const c = add(b); if (c && !c.oscar) c.oscar = 'nominated'; }
+  for (const b of await sparql(qOscar('P166'))) { const c = add(b); if (c) c.oscar = 'won'; }
+  const topDirs = [...dirCount].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, MAX_DIRS);
+  if (topDirs.length) {
+    if (!alive()) return null;
+    $('phase').textContent = `Finding more films by ${topDirs.length} directors you collect…`;
+    for (let i = 0; i < topDirs.length; i += 30)
+      for (const b of await sparql(qByDir(topDirs.slice(i, i + 30).map(d => d[0])))) { const c = add(b); if (c) c.byDir.add(qid(b.dir.value)); }
+  }
+  // only fetch titles and details for the films that can make the list
+  const dirN = new Map(topDirs);
+  let cand = [...pool.values()].filter(c => c.meta >= 60 || c.oscar || c.byDir.size);
+  // rough order before details are known: your directors first, then critics, then Best Picture
+  const rough = c => (c.byDir.size ? 100 : 0) + (c.meta || 60) + (c.oscar === 'won' ? 12 : c.oscar ? 6 : 0);
+  cand.sort((a, b) => rough(b) - rough(a));
+  cand = cand.slice(0, MAX_DETAILS);
+  const byId = new Map(cand.map(c => [c.id, c])), genreName = new Map();
+  for (let i = 0; i < cand.length; i += 250) {
+    if (!alive()) return null;
+    $('phase').textContent = `Reading film details… ${Math.min(i + 250, cand.length)} of ${cand.length}`;
+    for (const b of await sparql(qDetails(cand.slice(i, i + 250).map(c => c.id)))) {
+      const c = byId.get(qid(b.f.value));
+      if (b.fl) c.title = b.fl.value; else if (b.fm && !c.title) c.title = b.fm.value;
+      if (b.dir) { const d = qid(b.dir.value), n = b.dl ? b.dl.value : b.dm ? b.dm.value : ''; if (n || !c.dirs.has(d)) c.dirs.set(d, n || c.dirs.get(d) || ''); }
+      if (b.g && b.gl) { c.genres.set(qid(b.g.value), b.gl.value.replace(/ film$/, '')); genreName.set(qid(b.g.value), b.gl.value.replace(/ film$/, '')); }
+      let dur = b.dur ? parseFloat(b.dur.value) : 0;
+      if (dur > 400) dur /= 60;   // some lengths are stored in seconds
+      if (dur > 0 && (!c.dur || dur < c.dur)) c.dur = dur;
+    }
+  }
+  // score: critics + how well it fits what you collect
+  const owned = Math.max(1, myIds.length), thisYear = new Date().getFullYear();
+  const share = g => (genreCount.get(g) || 0) / owned;
+  const out = [];
+  for (const c of cand) {
+    if (!c.title || c.year > thisYear || (c.dur && c.dur < 40)) continue;
+    const myDirs = [...c.dirs.keys()].filter(d => dirN.has(d));
+    const fit = Math.max(0, ...[...c.genres.keys()].map(share));
+    const topG = [...c.genres.keys()].sort((a, b) => share(b) - share(a))[0];
+    c.dirHits = myDirs.map(d => ({name: c.dirs.get(d) || 'this director', n: dirN.get(d)}));
+    c.fitGenre = topG && share(topG) >= 0.1 ? c.genres.get(topG) : '';
+    c.score = (c.meta || 60) + Math.min(40, fit * 80) + Math.min(30, myDirs.reduce((t, d) => t + dirN.get(d) * 6, 0)) + (c.oscar === 'won' ? 12 : c.oscar ? 6 : 0);
+    out.push(c);
+  }
+  return {picks: out, dirs: topDirs.length, pool: pool.size, genres: genreName};
+}
+
+async function scanAll(alive) {
+  const res = await readMovies(alive);
+  if (!res) return null;
+  const r = await recommend(res.have, alive);
+  if (!r) return null;
+  const noImdb = res.have.filter(h => !h.imdb).length, notes = [...res.notes];
+  if (noImdb) notes.push(`${pl(noImdb, 'movie')} in Plex ${noImdb === 1 ? 'has' : 'have'} no IMDb ID, so ${noImdb === 1 ? 'it' : 'they'} couldn't be used.`);
+  return {...r, owned: res.have.length, notes, libs: res.libs};
+}
+
+async function scan() {
+  if (scanning || !token) return;
+  const run = ++scanRun; scanning = true;
+  $('rescan').disabled = true;
+  view('vScan'); $('phase').textContent = 'Finding your Plex server…';
+  try {
+    const res = await scanAll(() => run === scanRun);
+    if (!res || run !== scanRun) return;
+    picks = res.picks; libsRead = res.libs; owned = res.owned; dirsN = res.dirs; poolN = res.pool;
+    const gs = [...new Map(picks.flatMap(p => [...p.genres])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    const counts = new Map(); picks.forEach(p => p.genres.forEach((n, g) => counts.set(g, (counts.get(g) || 0) + 1)));
+    $('genre').innerHTML = '<option value="">All genres</option>' + gs.filter(([g]) => counts.get(g) >= 5).map(([g, n]) => `<option value="${esc(g)}">${esc(n)}</option>`).join('');
+    $('when').textContent = 'Read ' + new Date().toLocaleString([], {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+    $('notes').hidden = !res.notes.length; $('notes').textContent = res.notes.join(' ');
+    renderLibs(); render(); view('vResults');
+  } catch (e) {
+    if (run !== scanRun) return;
+    if (e.status === 401) { scanning = false; signedOut('Plex no longer accepts the saved sign-in. Please sign in again.'); return; }
+    $('scanErr').textContent = e.wikidata ? `Couldn't get film data from Wikidata (${e.message}). Try again in a minute.`
+      : e.status ? `Plex answered with an error (${e.message}).` : (e.name === 'TypeError' || e.name === 'AbortError') ? "Couldn't reach Plex. Check your connection and try again." : e.message;
+    view('vError');
+  } finally { if (run === scanRun) { scanning = false; $('rescan').disabled = false; } }
+}
+// ---- display ------------------------------------------------------------
+const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function view(name) { for (const v of ['vSignedOut', 'vLogin', 'vScan', 'vError', 'vResults']) $(v).hidden = v !== name; }
+function renderLibs() {
+  const read = libsRead.filter(l => !l.skipped), servers = new Set(libsRead.map(l => l.server)).size;
+  const bad = read.filter(l => l.error || (l.total !== null && l.read < l.total));
+  $('libsSum').textContent = `Read ${read.length === 1 ? '1 movie library' : read.length + ' movie libraries'} on ${pl(servers, 'server')} · ${bad.length ? bad.length + ' incomplete' : 'all complete'} (details)`;
+  $('libsList').innerHTML = libsRead.map(l => {
+    const warn = l.error || (!l.skipped && l.total !== null && l.read < l.total);
+    const status = l.skipped ? 'not a movie library, not read' : l.error ? `stopped after ${l.read}: ${l.error}` : l.total !== null ? `${l.read} of ${l.total} movies` : `${l.read} movies`;
+    return `<div class="librow${warn ? ' warn' : ''}"><span>${esc(l.title)}${servers > 1 ? ` <small style="color:var(--dim)">· ${esc(l.server)}</small>` : ''}</span><span>${esc(status)}</span></div>`;
+  }).join('');
+}
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 1800);
+}
+async function copyText(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg); } catch (e) { toast("Couldn't copy"); }
+}
+
+$('login').addEventListener('click', login);
+$('cancel').addEventListener('click', () => { loginRun++; signedOut(); });
+$('logout').addEventListener('click', () => signedOut());
+$('rescan').addEventListener('click', scan);
+$('retry').addEventListener('click', scan);
+// ---- choices kept on this computer -----------------------------------------
+const readJSON = (k, d) => { try { return Object.assign(d, JSON.parse(local.get(k) || '{}')); } catch (e) { return d; } };
+const marks = readJSON('pk.marks', {no: [], seen: []});
+const saveMarks = () => local.set('pk.marks', JSON.stringify(marks));
+const marked = p => marks.no.includes(p.id) ? 'no' : marks.seen.includes(p.id) ? 'seen' : '';
+const FILTERS = [
+  {k: 'you', l: 'For you', fn: p => !marked(p), sort: (a, b) => b.score - a.score, hint: 'Critics\' scores weighed with the directors and genres you collect.'},
+  {k: 'dir', l: 'From your directors', fn: p => !marked(p) && p.dirHits.length, sort: (a, b) => b.dirHits[0].n - a.dirHits[0].n || b.score - a.score, hint: 'Films by directors you have at least two films of.'},
+  {k: 'meta', l: 'Acclaimed', fn: p => !marked(p) && p.meta, sort: (a, b) => b.meta - a.meta || b.score - a.score, hint: 'The highest Metacritic scores you don\'t have, whatever the genre.'},
+  {k: 'osc', l: 'Best Picture', fn: p => !marked(p) && p.oscar, sort: (a, b) => b.year - a.year, hint: 'Oscar Best Picture winners and nominees you don\'t have, newest first.'},
+  {k: 'seen', l: 'Seen', fn: p => marked(p) === 'seen', sort: (a, b) => b.score - a.score, hint: 'Films you marked as seen. Undo puts them back in the picks.'},
+  {k: 'no', l: 'Not interested', fn: p => marked(p) === 'no', sort: (a, b) => b.score - a.score, hint: 'Films you don\'t want suggested. Undo puts them back.'},
+];
+const F = () => FILTERS.find(f => f.k === filter) || FILTERS[0];
+const SHOW = 200;
+function shown() {
+  const q = norm($('q').value), from = +$('from').value, g = $('genre').value, min = +$('min').value, f = F();
+  const keepScore = p => filter === 'osc' || filter === 'dir' || filter === 'seen' || filter === 'no' || (p.meta || 0) >= min || (!p.meta && min <= 70 && p.oscar);
+  return picks.filter(p => f.fn(p) && p.year >= from && (!g || p.genres.has(g)) && keepScore(p)
+    && (!q || norm(p.title).includes(q) || [...p.dirs.values()].some(d => norm(d).includes(q)) || [...p.genres.values()].some(x => norm(x).includes(q)))).sort(f.sort);
+}
+function card(p) {
+  const why = [
+    ...p.dirHits.slice(0, 2).map(d => `<span class="w-dir">You have ${d.n} ${esc(d.name)} films</span>`),
+    p.oscar ? `<span class="w-osc">Best Picture ${p.oscar === 'won' ? 'winner' : 'nominee'}</span>` : '',
+    p.fitGenre ? `<span class="w-gen">You collect ${esc(p.fitGenre)}</span>` : '',
+  ].join('');
+  const dirs = [...p.dirs.values()].filter(Boolean).slice(0, 2).join(', ');
+  const gen = [...p.genres.values()].slice(0, 3).join(', ');
+  const m = marked(p), name = p.title + ' (' + p.year + ')';
+  const btns = m ? `<button class="ign" data-undo="${esc(p.id)}">Undo</button>` :
+    `<button class="ign" data-seen="${esc(p.id)}" title="Move to Seen">Seen it</button><button class="ign" data-no="${esc(p.id)}" title="Don't suggest this film">Not interested</button>`;
+  return `<article class="pick"><div class="sc ${p.meta >= 85 ? 'hi' : p.meta >= 70 ? 'mid' : ''}" title="${p.meta ? 'Metacritic score' : 'No Metacritic score on Wikidata'}">${p.meta || '–'}<small>${p.meta ? 'METACRITIC' : 'NO SCORE'}</small></div>
+  <div><p class="pt">${esc(p.title)}<small>${p.year}${p.dur ? ' · ' + Math.floor(p.dur / 60) + 'h ' + Math.round(p.dur % 60) + 'm' : ''}</small></p>
+  <div class="pm">${esc([dirs && 'Directed by ' + dirs, gen].filter(Boolean).join(' · '))}</div>
+  ${why ? `<div class="why">${why}</div>` : '<div style="height:8px"></div>'}
+  <div class="acts"><button class="cp" data-copy="${esc(name)}" data-what="Name">Copy name</button><button class="cp" data-copy="${p.imdb}" data-what="IMDb ID">Copy IMDb ID</button>${btns}<a href="https://www.imdb.com/title/${p.imdb}/" target="_blank" rel="noopener">IMDb</a><a href="https://www.wikidata.org/wiki/${esc(p.id)}" target="_blank" rel="noopener">Wikidata</a></div></div></article>`;
+}
+function render() {
+  const list = shown();
+  $('nPicks').textContent = picks.filter(p => !marked(p)).length;
+  $('nDirs').textContent = dirsN; $('nPool').textContent = poolN.toLocaleString(); $('nOwned').textContent = owned.toLocaleString();
+  $('seg').innerHTML = FILTERS.map(f => { const n = picks.filter(f.fn).length; return `<button data-f="${f.k}" aria-pressed="${filter === f.k}" class="${n ? '' : 'zero'}">${f.l}<em>${n}</em></button>`; }).join('');
+  $('hint').textContent = F().hint;
+  $('min').disabled = ['osc', 'dir', 'seen', 'no'].includes(filter);
+  $('list').innerHTML = list.slice(0, SHOW).map(card).join('') + (list.length > SHOW ? `<p class="empty">Showing the best ${SHOW} of ${list.length}. Narrow it down with the filters.</p>` : '')
+    || `<p class="empty">${picks.length ? 'Nothing matches these filters.' : 'No suggestions came back from Wikidata.'}</p>`;
+}
+
+$('seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; render(); window.scrollTo(0, 0); } });
+for (const id of ['from', 'genre', 'min']) $(id).addEventListener('change', render);
+$('q').addEventListener('input', render);
+$('list').addEventListener('click', e => {
+  const c = e.target.closest('button.cp');
+  if (c) { copyText(c.dataset.copy, `${c.dataset.what} copied: ${c.dataset.copy}`); return; }
+  const b = e.target.closest('button.ign'); if (!b) return;
+  const d = b.dataset, drop = id => { for (const a of [marks.no, marks.seen]) { const i = a.indexOf(id); if (i >= 0) a.splice(i, 1); } };
+  if (d.seen) { marks.seen.push(d.seen); toast('Marked as seen'); }
+  else if (d.no) { marks.no.push(d.no); toast("Won't suggest it again"); }
+  else if (d.undo) drop(d.undo);
+  saveMarks(); render();
+});
+$('copy').addEventListener('click', () => {
+  const lines = shown().slice(0, SHOW).map(p => [p.title + ' (' + p.year + ')', [...p.dirs.values()].filter(Boolean).join(', '), p.meta || '', 'https://www.imdb.com/title/' + p.imdb + '/'].join('\t'));
+  copyText(lines.join('\n'), lines.length ? `Copied ${pl(lines.length, 'film')}` : 'Nothing to copy');
+});
+$('copyIds').addEventListener('click', () => {
+  const idl = shown().slice(0, SHOW).map(p => p.imdb);
+  copyText(idl.join('\n'), idl.length ? `Copied ${pl(idl.length, 'IMDb ID')}` : 'Nothing to copy');
+});
+$('keep').checked = local.get('pk.keep') !== '0';
+if (token) start(); else view('vSignedOut');
+</script>
+</body>
+</html>

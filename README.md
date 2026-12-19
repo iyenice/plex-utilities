@@ -9,6 +9,7 @@ and stands on its own.
 | [Missing Seasons](missing-seasons/) | Signs in with Plex and lists which seasons and episodes are missing from your TV shows, with an ignore list and ended/airing labels. | Single HTML file, opened from disk | 1.0.0 |
 | [Movie Paths](movie-paths/) | Signs in with Plex and lists every movie, series and music album with the full path of each file, flags anything you have more than once (e.g. 1080p on one disk, 4K on another), and groups files by disk. | Single HTML file, opened from disk | 1.0.0 |
 | [Missing Movies](missing-movies/) | Signs in with Plex and, for every film series you own part of (Alien, RoboCop, Bourne…), lists the films you don't have yet, using Wikidata. | Single HTML file, opened from disk | 1.0.0 |
+| [Movie Picks](movie-picks/) | Signs in with Plex and suggests well-reviewed films from 1980 on that you don't have, weighed by the directors and genres you collect, using Wikidata (Metacritic scores, Best Picture). | Single HTML file, opened from disk | 1.0.0 |
 
 ## Downloads
 
@@ -41,6 +42,10 @@ Download `movie-paths/Movie Paths.html` and open it in a browser straight from d
 ## Using Missing Movies
 
 Download `missing-movies/Missing Movies.html` and open it in a browser straight from disk. Read-only.
+
+## Using Movie Picks
+
+Download `movie-picks/Movie Picks.html` and open it in a browser straight from disk. Read-only.
 
 ## Notes
 
