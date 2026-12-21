@@ -1,0 +1,37 @@
+name: Plex Backup on Windows
+# Tests Plex Backup on a throwaway Windows machine with a real, empty Plex Media Server.
+on:
+  push:
+    paths: ['plex-backup/**', '.github/workflows/plex-backup-windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: {run: {shell: pwsh}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version: '1.24.x', cache: false}
+      - name: Unit tests on Windows
+        working-directory: plex-backup
+        run: |
+          go vet ./...
+          go test -count=1 ./...
+      - name: Build
+        working-directory: plex-backup
+        run: |
+          New-Item -ItemType Directory C:\pb | Out-Null
+          go build -trimpath -ldflags "-s -w" -o C:\pb\PlexBackup.exe .
+          C:\pb\PlexBackup.exe version
+      - name: Install Plex Media Server
+        run: |
+          choco install plexmediaserver -y --no-progress | Select-Object -Last 8
+      - name: Real backup, damage, restore
+        run: ./plex-backup/test/windows.ps1
+      - name: Logs
+        if: always()
+        run: |
+          Get-ChildItem C:\pb -Recurse -File -Include *.txt,*.log,*.json -ErrorAction SilentlyContinue | Select-Object -First 12 | ForEach-Object { "=== $($_.FullName)"; Get-Content $_.FullName -TotalCount 60 }
