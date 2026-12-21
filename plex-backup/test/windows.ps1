@@ -18,11 +18,16 @@ Check 'Plex made its database' (Test-Path $db) $db
 "Plex $((Get-Item $pms).VersionInfo.ProductVersion), id $id"
 Get-ItemProperty $key | Out-String
 
-# a real library on the second drive, so drive letters can be tested
-$media = 'D:\Media\Movies'; New-Item -ItemType Directory "$media\Test Film (2000)" -Force | Out-Null; Set-Content "$media\Test Film (2000)\Test Film (2000).mkv" 'not a real film'
+# a media drive of its own (a small virtual disk), so its letter can be changed
+"create vdisk file=C:\media.vhdx maximum=300 type=expandable`nattach vdisk`ncreate partition primary`nformat fs=ntfs quick label=Media`nassign letter=M" | Set-Content C:\dp.txt
+diskpart /s C:\dp.txt | Select-Object -Last 2; Start-Sleep 3
+$media = 'M:\Media\Movies'; New-Item -ItemType Directory "$media\Test Film (2000)" -Force | Out-Null; Set-Content "$media\Test Film (2000)\Test Film (2000).mkv" 'not a real film'
 '--- self-test with no library'; & $pb selftest; Check 'self-test, empty Plex' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
-try { $r = Invoke-WebRequest -Method Post -UseBasicParsing -TimeoutSec 60 ('http://127.0.0.1:32400/library/sections?name=Movies&type=movie&agent=tv.plex.agents.movie&scanner=Plex%20Movie&language=en-US&location=' + [uri]::EscapeDataString($media)) ; "library made: $($r.StatusCode)" } catch { "library: $_" }
-Start-Sleep 5
+# Plex only creates a library for a signed-in account, so add one to its database with its own SQLite
+StopPlex; $sql = Join-Path (Split-Path $pms) 'Plex SQLite.exe'
+& $sql $db "INSERT INTO library_sections(name,section_type,language,agent,scanner,uuid) VALUES('Movies',1,'en-US','tv.plex.agents.movie','Plex Movie','11111111-2222-3333-4444-555555555555'); INSERT INTO section_locations(library_section_id,root_path,available) SELECT id,'$media',1 FROM library_sections WHERE name='Movies';"
+Check 'library added' ($LASTEXITCODE -eq 0)
+Start-Process $pms; Check 'Plex accepts the library' ((Identity) -eq $id)
 '--- self-test'; & $pb selftest; Check 'self-test' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
 '--- backup while Plex runs'; & $pb backup -dest $dest; Check 'backup' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
 Get-ChildItem $dest | Format-Table Name, Length | Out-String
@@ -60,10 +65,10 @@ if ($t) {
 '--- check'; & $pb check -dest $dest; Check 'check, nothing changed' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
 
 '--- the media drive comes back as X: (moved to a new PC)'
-StopPlex; Get-Partition -DriveLetter D | Set-Partition -NewDriveLetter X; Start-Sleep 3
-Check 'drive is now X:' ((Test-Path 'X:\Media\Movies') -and -not (Test-Path 'D:\Media'))
+StopPlex; Get-Partition -DriveLetter M | Set-Partition -NewDriveLetter X; Start-Sleep 3
+Check 'drive is now X:' ((Test-Path 'X:\Media\Movies') -and -not (Test-Path 'M:\Media'))
 $o = & $pb check -dest $dest | Out-String; $o; Check 'check notices it' ($o -match 'X:' -and $o -notmatch 'All drives and folders match') 
-$o = & $pb fix -dest $dest -yes | Out-String; $o; Check 'fix puts D: back' ((Test-Path $media) -and -not (Test-Path 'X:\Media')) "exit $LASTEXITCODE"
+$o = & $pb fix -dest $dest -yes | Out-String; $o; Check 'fix puts M: back' ((Test-Path $media) -and -not (Test-Path 'X:\Media')) "exit $LASTEXITCODE"
 & $pb check -dest $dest | Out-Null; Check 'check is happy again' ($LASTEXITCODE -eq 0)
 
 '--- a damaged database must never replace a good backup'

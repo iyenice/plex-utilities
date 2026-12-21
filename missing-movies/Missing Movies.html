@@ -439,6 +439,7 @@ function buildSeries(rows, have) {
     const o = b.o ? parseFloat(b.o.value) : NaN;
     if (!isNaN(o) && (f.ord === null || o < f.ord)) f.ord = o;
   }
+  // 1 January of this year is how Wikidata writes "some time this year", so that film counts as not out yet
   const today = new Date().toISOString().slice(0, 10), out = [];
   for (const s of map.values()) {
     const films = [...s.films.values()].filter(f => !f.notFilm && (f.imdb || FILM.some(t => f.types.has(t))));
@@ -455,7 +456,7 @@ function buildSeries(rows, have) {
       // short film, animated short film, or under 40 minutes; television film
       f.short = f.types.has('Q24862') || f.types.has('Q17517379') || (f.dur > 0 && f.dur < 40);
       f.tv = f.types.has('Q506240');
-      f.state = f.have ? 'have' : (!f.date || f.date.slice(0, 10) > today) ? 'soon' : 'miss';
+      f.state = f.have ? 'have' : (!f.date || f.date.slice(0, 10) > today || f.date.slice(0, 10) === today.slice(0, 4) + '-01-01') ? 'soon' : 'miss';
     }
     const useOrd = films.every(f => f.ord !== null);
     films.sort((a, b) => useOrd ? a.ord - b.ord : (a.date || '9999').localeCompare(b.date || '9999'));

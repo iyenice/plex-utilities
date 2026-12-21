@@ -329,7 +329,7 @@ async function ownedEpisodes(at, auth) {
     all.push(...got);
     start += got.length;
     const total = num(c.totalSize);
-    if (!got.length || total === null || start >= total) break;
+    if (!got.length || (total === null ? got.length < 1000 : start >= total)) break;   // some servers send no total
   }
   return all;
 }

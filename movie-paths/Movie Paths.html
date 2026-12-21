@@ -320,7 +320,7 @@ function buildMovies(items) {
     mv.files.push(...filesOf(it));
   }
   const list = [...byKey.values()];
-  for (const mv of list) finish(mv, mv.files);
+  for (const mv of list) finish(mv);
   return list;
 }
 function filesOf(it) {
@@ -328,6 +328,8 @@ function filesOf(it) {
   for (const m of it.Media || []) {
       const res = it.type === 'track' ? audioRes(m) : resolution(m), parts = m.Part || [];
       parts.forEach((p, i) => out.push({
+        // what makes it the same file: server and path (servers shared with you may hide paths, so then the part's own id)
+        id: it.server + '|' + (p.file || 'part ' + (p.id || p.key || Math.random())), libs: [it.server + '|' + it.library],
         path: p.file || '(no path reported)', size: num(p.size) || 0, res, part: parts.length > 1 ? `part ${i + 1} of ${parts.length}` : '',
         codec: [m.videoCodec, m.audioCodec && (m.audioCodec + (m.audioChannels ? ' ' + channels(m.audioChannels) : ''))].filter(Boolean).join(' / ').toUpperCase(),
         container: String(m.container || '').toUpperCase(), dims: m.width && m.height ? `${m.width}×${m.height}` : '',
@@ -348,18 +350,35 @@ function markExtras(o, files) {
     const name = f.path.split(/[\\/]/).pop().replace(/\.[^.]*$/, '');
     const m = EXTRA.exec(name);
     const byName = m && !title.includes(m[0].replace(/^-/, '').toLowerCase());
-    const short = longest && f.duration && !f.part && f.duration < longest * 0.6;
+    const short = !o.isEp && longest && f.duration && !f.part && f.duration < longest * 0.6;
     f.extra = byName ? 'extra' : short ? 'extra (much shorter)' : '';
   }
   if (files.length && files.every(f => f.extra)) files.forEach(f => { f.extra = ''; });
 }
 const close = (a, b) => !a || !b || Math.abs(a - b) <= Math.max(5 * 60000, 0.07 * Math.max(a, b));
 // "Set 1", "Part 2", "CD1", "Night 2", "Vol. II" in a file name -> "set1", "part2"...
-function sepOf(p) {
-  const m = /\b(set|part|pt|vol(?:ume)?|night|day|show|episode|ep)[ ._-]*(\d+|[ivx]+)\b/i.exec(p.split(/[\\/]/).pop());
-  return m ? m[1].toLowerCase().replace(/^pt$/, 'part').replace(/^volume$/, 'vol') + m[2].toLowerCase() : '';
+const ROMAN = ['', 'i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
+function sepOf(p) {   // at most two digits, so "The Truman Show 1998" is not show number 1998
+  const m = /\b(set|part|pt|vol(?:ume)?|night|day|show|episode|ep)[ ._-]*(\d{1,2}|[ivx]+)\b/i.exec(p.split(/[\\/]/).pop());
+  if (!m) return '';
+  const n = m[2].toLowerCase(), r = ROMAN.indexOf(n);
+  return m[1].toLowerCase().replace(/^pt$/, 'part').replace(/^volume$/, 'vol') + (r > 0 ? r : /^\d/.test(n) ? +n : n);
 }
-function finish(o, files) {
+// D:\ on two servers is two disks, so the server is named when there is more than one
+const dk = f => { const d = diskOf(f.path); return d && new Set(libsRead.map(l => l.server)).size > 1 ? d + ' · ' + f.server : d; };
+// the same file listed in two libraries is one file
+function mergeSame(files) {
+  const by = new Map();
+  for (const f of files) {
+    const x = by.get(f.id);
+    if (!x) by.set(f.id, f);
+    else for (const l of f.libs) if (!x.libs.includes(l)) { x.libs.push(l); x.library += ', ' + f.library; }
+  }
+  return [...by.values()];
+}
+const uniq = files => [...new Map(files.map(f => [f.id, f])).values()];
+function finish(o) {
+  const files = o.files = mergeSame(o.files);
   markExtras(o, files);
   files.sort((a, b) => !!a.extra - !!b.extra || b.res.rank - a.res.rank || a.path.localeCompare(b.path));
   const main = files.filter(f => !f.extra), first = main.filter(f => !f.part || f.part.startsWith('part 1 '));
@@ -376,12 +395,12 @@ function finish(o, files) {
   }
   o.parts = clusters.length;
   for (const f of main) f.separate = clusters.length > 1;
-  const dupe = clusters.filter(c => new Set(c.files.map(f => f.path)).size > 1);
-  o.copies = Math.max(clusters.length ? 1 : 0, ...clusters.map(c => new Set(c.files.map(f => f.path)).size));
+  const dupe = clusters.filter(c => new Set(c.files.map(f => f.id)).size > 1);
+  o.copies = Math.max(clusters.length ? 1 : 0, ...clusters.map(c => new Set(c.files.map(f => f.id)).size));
   o.size = files.reduce((t, f) => t + f.size, 0);
   o.best = main.length ? main[0].res.rank : 0;
-  o.disks = [...new Set((dupe.length ? dupe.flatMap(c => c.files) : main).map(f => diskOf(f.path) || '?'))].sort();
-  o.split = dupe.some(c => new Set(c.files.map(f => diskOf(f.path) || '?')).size > 1);
+  o.disks = [...new Set((dupe.length ? dupe.flatMap(c => c.files) : main).map(f => dk(f) || '?'))].sort();
+  o.split = dupe.some(c => new Set(c.files.map(f => dk(f) || '?')).size > 1);
   o.mixed = dupe.some(c => new Set(c.files.map(f => f.res.label)).size > 1);
   // Identical: two copies with exactly the same size in bytes and the same length.
   // Plex gives no file hash, so this is the closest check available without reading the files.
@@ -393,13 +412,13 @@ function finish(o, files) {
     groups.get(k).push(f);
   }
   o.ident = null;
-  const sets = [...groups.values()].filter(g => new Set(g.map(f => f.path)).size > 1);
+  const sets = [...groups.values()].filter(g => new Set(g.map(f => f.id)).size > 1);
   sets.forEach((g, i) => {
-    const disks = new Set(g.map(f => diskOf(f.path) || '?'));
+    const disks = new Set(g.map(f => dk(f) || '?'));
     for (const f of g) f.ident = (sets.length > 1 ? 'identical ' + 'ABCDEFGHIJ'[i % 10] : 'identical') + (disks.size > 1 ? '' : ' · same disk');
   });
   for (const g of sets) {
-    const disks = new Set(g.map(f => diskOf(f.path) || '?'));
+    const disks = new Set(g.map(f => dk(f) || '?'));
     o.ident = disks.size > 1 ? 'other' : (o.ident || 'same');
     o.identSets = sets.length;
   }
@@ -430,7 +449,7 @@ function buildShows(items, isMusic) {
     if (year && (!sh.year || year < sh.year)) sh.year = year;
     const ek = s !== null && e !== null ? s + '|' + e : 'k' + it.ratingKey;
     let ep = sh.eps.get(ek);
-    if (!ep) { ep = {s, e, title: it.title || '', files: [], noExtras: isMusic}; sh.eps.set(ek, ep); }
+    if (!ep) { ep = {s, e, title: it.title || '', files: [], noExtras: isMusic, isEp: true}; sh.eps.set(ek, ep); }
     ep.files.push(...filesOf(it).map(f => ({...f, title: sh.title, year: 0})));
   }
   const list = [...byKey.values()];
@@ -439,12 +458,14 @@ function buildShows(items, isMusic) {
     delete sh.eps;
     const discs = new Set(sh.episodes.map(ep => ep.s).filter(x => x !== null)).size;
     for (const ep of sh.episodes) {
-      finish(ep, ep.files);
+      finish(ep);
       ep.code = !isMusic ? epCode(ep) : ep.e === null ? '' : (discs > 1 && ep.s !== null ? ep.s + '-' : '') + String(ep.e).padStart(2, '0');
       for (const f of ep.files) f.ep = ep;
     }
     sh.files = sh.episodes.flatMap(ep => ep.files);
-    sh.size = sh.files.reduce((t, f) => t + f.size, 0);
+    const real = uniq(sh.files);   // a double episode (S01E01-E02) is one file under two episodes
+    sh.fileN = real.length;
+    sh.size = real.reduce((t, f) => t + f.size, 0);
     sh.best = Math.max(0, ...sh.files.map(f => f.res.rank));
     sh.dupEps = sh.episodes.filter(ep => ep.copies > 1);
     sh.splitEps = sh.dupEps.filter(ep => ep.split);
@@ -454,13 +475,14 @@ function buildShows(items, isMusic) {
     sh.copies = sh.dupEps.length ? 2 : 1;
     sh.extras = sh.episodes.filter(ep => ep.extras).length;
     sh.seasons = new Set(sh.episodes.map(ep => ep.s).filter(x => x !== null)).size;
-    const fold = new Map();
+    const fold = new Map(), counted = new Set();
     for (const f of sh.files) {
-      const d = showFolder(f.path);
-      const g = fold.get(d) || {path: d, n: 0, size: 0, best: 0, res: null, seasons: new Set(), library: f.library, server: f.server};
-      g.n++; g.size += f.size; if (f.ep.s !== null) g.seasons.add(f.ep.s);
+      const d = showFolder(f.path), fk = f.server + '|' + d;
+      const g = fold.get(fk) || {path: d, n: 0, size: 0, best: 0, res: null, seasons: new Set(), library: f.library, server: f.server};
+      if (!counted.has(f.id)) { counted.add(f.id); g.n++; g.size += f.size; }
+      if (f.ep.s !== null) g.seasons.add(f.ep.s);
       if (!g.res || f.res.rank > g.res.rank) g.res = f.res;
-      fold.set(d, g);
+      fold.set(fk, g);
     }
     sh.folders = [...fold.values()].sort((a, b) => a.path.localeCompare(b.path));
   }
@@ -509,6 +531,7 @@ async function scanAll(alive) {
     }
   }
   if (!reached) throw new Error("Couldn't reach your Plex server. Check that it is running and this computer is online.");
+  libsRead = libs;   // the grouping below needs to know how many servers there are
   return {list: buildMovies(items), shows: buildShows(epItems), music: buildShows(trackItems, true), notes, libs};
 }
 
@@ -554,7 +577,7 @@ const base = k => k === 'shows' ? shows : k === 'music' ? music : movies;
 const KIND_OF = {movie: 'movies', show: 'shows', artist: 'music'};
 // The top bar has one tab per Plex library, in the server's order. A title shown in a
 // library tab keeps all its copies, including copies that live in other libraries.
-const inLib = (m, key) => m.files.some(f => libKey(f) === key);
+const inLib = (m, key) => m.files.some(f => f.libs.includes(key));
 const items = () => curLib ? base(kind).filter(m => inLib(m, curLib)) : base(kind);
 function tabs() {
   const read = libsRead.filter(l => !l.skipped && KIND_OF[l.type]), servers = new Set(read.map(l => l.server)).size > 1;
@@ -598,7 +621,7 @@ function renderLibs() {
 }
 function fillDisks() {
   fillLibs();
-  const disks = [...new Set(items().flatMap(m => m.files.map(f => diskOf(f.path))).filter(Boolean))].sort();
+  const disks = [...new Set(items().flatMap(m => m.files.map(f => dk(f))).filter(Boolean))].sort();
   const keep = $('disk').value;
   $('disk').innerHTML = '<option value="">All disks</option>' + disks.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
   $('disk').value = disks.includes(keep) ? keep : '';
@@ -610,11 +633,11 @@ function matches(m, q) {
 function shown() {
   const q = $('q').value.trim().toLowerCase(), disk = $('disk').value, sort = $('sort').value;
   const fn = F().fn, lib = $('lib').value;
-  const list = items().filter(m => (!fn || hits(m, fn).length) && (!lib || m.files.some(f => libKey(f) === lib))
-    && (!disk || m.files.some(f => diskOf(f.path) === disk))
+  const list = items().filter(m => (!fn || hits(m, fn).length) && (!lib || m.files.some(f => f.libs.includes(lib)))
+    && (!disk || m.files.some(f => dk(f) === disk))
     && (!q || matches(m, q)));
   const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, {sensitivity: 'base'}) || a.year - b.year;
-  const firstDisk = m => diskOf((m.files[0] || {}).path || '');
+  const firstDisk = m => (m.files[0] ? dk(m.files[0]) : '');
   const order = {
     title: byTitle,
     year: (a, b) => b.year - a.year || byTitle(a, b),
@@ -643,7 +666,7 @@ let cur = [], curMultiLib = false;
 function showCard(sh, i, multiLib, open) {
   const q = $('q').value.trim().toLowerCase();
   const head = `<h3>${esc(sh.title)}${sh.year ? ` <small>${sh.year}</small>` : ''}${sh.dupEps.length ? `<span class="dup">${pl(sh.dupEps.length, K().sub)} more than once</span>` : ''}${sh.split ? `<span class="dup split" title="Some episodes have copies on different disks">${pl(sh.splitEps.length, K().sub)} on another disk too</span>` : ''}${sh.ident ? `<span class="dup same" title="Same size in bytes and same length: very likely the same file">${pl(sh.identEps.length, 'identical ' + K().sub)}</span>` : ''}</h3>
-    <p class="sub">${[pl(sh.episodes.length, K().sub), sh.seasons && !(K().grp === 'disc' && sh.seasons < 2) ? pl(sh.seasons, K().grp) : '', pl(sh.files.length, 'file'), size(sh.size)].filter(Boolean).join(' · ')}</p>`;
+    <p class="sub">${[pl(sh.episodes.length, K().sub), sh.seasons && !(K().grp === 'disc' && sh.seasons < 2) ? pl(sh.seasons, K().grp) : '', pl(sh.fileN, 'file'), size(sh.size)].filter(Boolean).join(' · ')}</p>`;
   if (F().fn)
     return `<article class="movie">${head}${hits(sh, F().fn).map(ep => `<p class="ephead">${esc([ep.code, ep.title].filter(Boolean).join(' · '))}${splitBadge(ep)}${identBadge(ep)}</p>` + ep.files.map(f => fileRow(f, multiLib)).join('')).join('')}</article>`;
   const hit = q && !sh.title.toLowerCase().includes(q);
@@ -655,15 +678,19 @@ function epRows(sh, multiLib) {
   const fs = q && !sh.title.toLowerCase().includes(q) ? sh.files.filter(f => f.path.toLowerCase().includes(q) || f.ep.title.toLowerCase().includes(q)) : sh.files;
   return fs.map(f => fileRow(f, multiLib, epLabel(f))).join('');
 }
-function render() {
+const STEP = 300;   // drawing thousands of rows at once is slow, above all on a phone
+let limit = STEP;
+const moreBtn = (n, limit) => n > limit ? `<p class="empty"><button class="btn" data-more>Show more</button><br><small>${limit} of ${n} shown. Totals and Copy list always cover all of them.</small></p>` : '';
+function render(keep) {
+  if (keep !== true) limit = STEP;
   const all = items(), shw = kind !== 'movies', k = K();
-  const files = all.reduce((t, m) => t + m.files.length, 0), dups = all.filter(m => m.copies > 1);
+  const files = all.reduce((t, m) => t + (m.fileN ?? m.files.length), 0), dups = all.filter(m => m.copies > 1);
   $('kind').innerHTML = tabs().map(t => `<button data-lib="${esc(t.key)}" aria-pressed="${curLib === t.key}" title="${esc(KINDS[t.kind].label)} library">${esc(t.label)}<em>${t.n}</em></button>`).join('');
   $('nMovies').textContent = all.length; $('lMovies').textContent = all.length === 1 ? k.one : k.many;
   $('nFiles').textContent = shw ? all.reduce((t, s) => t + s.episodes.length, 0) : files; $('lFiles').textContent = shw ? `${k.sub}s in ${files} files` : 'files';
   $('nDups').textContent = shw ? all.reduce((t, s) => t + s.dupEps.length, 0) : dups.length; $('lDups').textContent = `${shw ? k.sub + 's' : k.many} with more than one copy`;
   $('nSize').textContent = size(all.reduce((t, m) => t + m.size, 0)) || '0';
-  const nDisks = new Set(all.flatMap(m => m.files.map(f => diskOf(f.path)))).size;
+  const nDisks = new Set(all.flatMap(m => m.files.map(f => dk(f)))).size;
   const count = f => f.k === 'disks' ? nDisks : f.fn ? all.reduce((t, o) => t + hits(o, f.fn).length, 0) : all.length;
   $('seg').innerHTML = FILTERS.map(f => { const n = count(f); return `<button data-f="${f.k}" aria-pressed="${filter === f.k}" class="${n ? '' : 'zero'}">${f.l}<em>${n}</em></button>`; }).join('');
   $('hint').textContent = F().hint + (shw && F().fn ? ` Counted per ${k.sub}.` : '');
@@ -676,29 +703,30 @@ function render() {
     for (const m of list) {
       if (shw) {
         for (const g of m.folders) {
-          const d = diskOf(g.path) || '(unknown disk)';
+          const d = dk(g) || '(unknown disk)';
           if (disk && d !== disk) continue;
           if (!groups.has(d)) groups.set(d, []);
           groups.get(d).push({label: m.title + (m.year ? ' (' + m.year + ')' : ''), size: g.size, n: g.n, html: l => folderRow(g, multiLib).replace('<span class="path">', `<span class="path"><span class="ftitle">${esc(l)}</span>`)});
         }
       } else for (const f of m.files) {
-        const d = diskOf(f.path) || '(unknown disk)';
+        const d = dk(f) || '(unknown disk)';
         if (disk && d !== disk) continue;
         if (!groups.has(d)) groups.set(d, []);
         const label = m.title + (m.year ? ' (' + m.year + ')' : '');
         groups.get(d).push({label, size: f.size, n: 1, html: () => fileRow(f, multiLib, label)});
       }
     }
+    const per = Math.max(50, Math.ceil(limit / groups.size));   // rows per disk
     $('list').innerHTML = [...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([d, rows]) => {
       rows.sort((a, b) => a.label.localeCompare(b.label, undefined, {sensitivity: 'base'}));
       const n = rows.reduce((t, r) => t + r.n, 0), total = rows.reduce((t, r) => t + r.size, 0);
-      return `<section class="disk"><h2>${esc(d)} <small>${shw ? `${nItems(new Set(rows.map(r => r.label)).size)} · ` : ''}${pl(n, 'file')} · ${esc(size(total))}</small></h2>${rows.map(r => r.html(r.label)).join('')}</section>`;
+      return `<section class="disk"><h2>${esc(d)} <small>${shw ? `${nItems(new Set(rows.map(r => r.label)).size)} · ` : ''}${pl(n, 'file')} · ${esc(size(total))}</small></h2>${rows.slice(0, per).map(r => r.html(r.label)).join('')}${moreBtn(rows.length, per)}</section>`;
     }).join('') || none;
     return;
   }
-  $('list').innerHTML = list.slice(0, 2000).map((m, i) => shw ? showCard(m, i, multiLib, false) : `<article class="movie"><h3>${esc(m.title)}${m.year ? ` <small>${m.year}</small>` : ''}${m.copies > 1 ? `<span class="dup">${m.copies} copies</span>` : ''}${m.parts > 1 ? `<span class="dup sep" title="Plex keeps these under one title, but their lengths or names differ: they are different videos, not copies">${m.parts} separate videos</span>` : ''}${splitBadge(m)}${identBadge(m)}</h3>${
+  $('list').innerHTML = list.slice(0, limit).map((m, i) => shw ? showCard(m, i, multiLib, false) : `<article class="movie"><h3>${esc(m.title)}${m.year ? ` <small>${m.year}</small>` : ''}${m.copies > 1 ? `<span class="dup">${m.copies} copies</span>` : ''}${m.parts > 1 ? `<span class="dup sep" title="Plex keeps these under one title, but their lengths or names differ: they are different videos, not copies">${m.parts} separate videos</span>` : ''}${splitBadge(m)}${identBadge(m)}</h3>${
     m.files.map(f => fileRow(f, multiLib)).join('')}</article>`).join('') || none;
-  if (list.length > 2000) $('list').insertAdjacentHTML('beforeend', `<p class="empty">Showing the first 2000 of ${list.length}. Search or filter to narrow it down.</p>`);
+  $('list').insertAdjacentHTML('beforeend', moreBtn(list.length, limit));
 }
 function toast(msg) {
   const t = $('toast'); t.textContent = msg; t.classList.add('on');
@@ -717,7 +745,7 @@ $('seg').addEventListener('click', e => { const b = e.target.closest('button'); 
 $('kind').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.lib !== curLib) { const t = tabs().find(x => x.key === b.dataset.lib); curLib = t.key; kind = t.kind; filter = 'all'; $('q').value = ''; fillDisks(); render(); window.scrollTo(0, 0); } });
 $('list').addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('details.eps') && d.open && !d.querySelector('.file')) d.insertAdjacentHTML('beforeend', epRows(cur[+d.dataset.i], curMultiLib)); }, true);
 for (const id of ['q', 'disk', 'sort', 'lib']) $(id).addEventListener(id === 'q' ? 'input' : 'change', render);
-$('list').addEventListener('click', e => { const b = e.target.closest('button.copy1'); if (b) copyText(b.dataset.path, 'Path copied'); });
+$('list').addEventListener('click', e => { if (e.target.closest('[data-more]')) { const y = scrollY; limit += STEP; render(true); scrollTo(0, y); return; } const b = e.target.closest('button.copy1'); if (b) copyText(b.dataset.path, 'Path copied'); });
 $('copy').addEventListener('click', () => {
   const fn = F().fn;
   const only = f => (filter !== 'ident' || f.ident) && (!fn || !f.ep || fn(f.ep));

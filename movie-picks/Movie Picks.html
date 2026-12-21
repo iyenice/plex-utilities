@@ -443,7 +443,7 @@ async function recommend(have, alive) {
   const dirN = new Map(topDirs);
   // (every film scored 70+, every Best Picture nominee, everything by your directors), released by today
   const today = new Date().toISOString().slice(0, 10);
-  const cand = [...pool.values()].filter(c => c.date.slice(0, 10) <= today && (c.meta >= MIN_META || c.oscar || c.byDir.size));
+  const cand = [...pool.values()].filter(c => c.date.slice(0, 10) <= today && (c.meta || c.date.slice(0, 10) !== today.slice(0, 4) + '-01-01') && (c.meta >= MIN_META || c.oscar || c.byDir.size));
   const byId = new Map(cand.map(c => [c.id, c])), genreName = new Map();
   for (let i = 0; i < cand.length; i += BATCH * 2) {
     if (!alive()) return null;
