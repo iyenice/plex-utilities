@@ -183,7 +183,7 @@ h1{white-space:nowrap}
     <div class="stats">
       <div class="stat hot"><b id="nPicks">0</b><span>films suggested</span></div>
       <div class="stat"><b id="nDirs">0</b><span>directors you collect</span></div>
-      <div class="stat"><b id="nPool">0</b><span>acclaimed films checked</span></div>
+      <div class="stat"><b id="nPool">0</b><span>films checked</span></div>
       <div class="stat"><b id="nOwned">0</b><span>movies in your library</span></div>
     </div>
     <div class="notes" id="notes" hidden></div>
@@ -192,7 +192,7 @@ h1{white-space:nowrap}
     <div class="tools">
       <select class="sel" id="from" aria-label="Released from"><option value="1980">1980 and later</option><option value="1990">1990 and later</option><option value="2000">2000 and later</option><option value="2010">2010 and later</option><option value="2020">2020 and later</option></select>
       <select class="sel" id="genre" aria-label="Genre"></select>
-      <select class="sel" id="min" aria-label="Minimum Metacritic score"><option value="0">Any score</option><option value="70">Metacritic 70+</option><option value="80" selected>Metacritic 80+</option><option value="90">Metacritic 90+</option></select>
+      <select class="sel" id="min" aria-label="Minimum Metacritic score"><option value="0">70+ and your directors' films</option><option value="70">Metacritic 70+</option><option value="80" selected>Metacritic 80+</option><option value="90">Metacritic 90+</option></select>
       <input class="search" id="q" type="search" placeholder="Search title, director or genre" aria-label="Search title, director or genre">
       <button class="btn" id="copy">Copy list</button>
       <button class="btn" id="copyIds" title="IMDb IDs of the films shown, one per line">Copy IMDb IDs</button>
@@ -394,12 +394,13 @@ const qMeta = `SELECT ?f ?im ?score ?d WHERE { ?f p:P444 ?st. ?st ps:P444 ?score
 const qOscar = prop => `SELECT ?f ?im ?d WHERE { ?f wdt:${prop} wd:Q102427; wdt:P345 ?im; wdt:P577 ?d. FILTER(YEAR(?d) >= 1980) }`;
 const qByDir = dirs => `SELECT ?f ?im ?d ?dir WHERE { VALUES ?dir { ${ents(dirs)} } ?f wdt:P57 ?dir; wdt:P345 ?im; wdt:P577 ?d; wdt:P31 ?t.
   VALUES ?t { ${FILMTYPES} } FILTER(YEAR(?d) >= 1980) }`;
-const qDetails = fs => `SELECT ?f ?fl ?fm ?dir ?dl ?dm ?g ?gl ?dur WHERE { VALUES ?f { ${ents(fs)} }
+const qDetails = fs => `SELECT ?f ?fl ?fm ?dir ?dl ?dm ?g ?gl ?dur ?d WHERE { VALUES ?f { ${ents(fs)} }
   OPTIONAL { ?f rdfs:label ?fl. FILTER(LANG(?fl) = "en") } OPTIONAL { ?f rdfs:label ?fm. FILTER(LANG(?fm) = "mul") }
   OPTIONAL { ?f wdt:P57 ?dir. OPTIONAL { ?dir rdfs:label ?dl. FILTER(LANG(?dl) = "en") } OPTIONAL { ?dir rdfs:label ?dm. FILTER(LANG(?dm) = "mul") } }
   OPTIONAL { ?f wdt:P136 ?g. OPTIONAL { ?g rdfs:label ?gl. FILTER(LANG(?gl) = "en") } }
-  OPTIONAL { ?f wdt:P2047 ?dur. } }`;
-const MAX_DIRS = 60, MAX_DETAILS = 1500;
+  OPTIONAL { ?f wdt:P2047 ?dur. }
+  OPTIONAL { SELECT ?f (MIN(?d0) AS ?d) WHERE { VALUES ?f { ${ents(fs)} } ?f wdt:P577 ?d0. } GROUP BY ?f } }`;
+const MAX_DIRS = 60, MIN_META = 70, BATCH = 250;
 
 async function recommend(have, alive) {
   const mine = new Set(have.map(h => h.imdb).filter(Boolean));
@@ -418,8 +419,8 @@ async function recommend(have, alive) {
     const id = qid(b.f.value), im = b.im.value;
     if (!/^tt\d+$/.test(im) || mine.has(im)) return null;
     let c = pool.get(id);
-    if (!c) { c = {id, imdb: im, year: 9999, meta: 0, oscar: '', byDir: new Set(), title: '', dirs: new Map(), genres: new Map(), dur: 0}; pool.set(id, c); }
-    if (b.d) c.year = Math.min(c.year, +b.d.value.slice(0, 4));
+    if (!c) { c = {id, imdb: im, year: 9999, date: '9999', meta: 0, oscar: '', byDir: new Set(), title: '', dirs: new Map(), genres: new Map(), dur: 0}; pool.set(id, c); }
+    if (b.d && /^\d{4}-/.test(b.d.value) && b.d.value < c.date) { c.date = b.d.value; c.year = +b.d.value.slice(0, 4); }
     return c;
   };
   if (!alive()) return null;
@@ -440,17 +441,18 @@ async function recommend(have, alive) {
   }
   // only fetch titles and details for the films that can make the list
   const dirN = new Map(topDirs);
-  let cand = [...pool.values()].filter(c => c.meta >= 60 || c.oscar || c.byDir.size);
-  // rough order before details are known: your directors first, then critics, then Best Picture
-  const rough = c => (c.byDir.size ? 100 : 0) + (c.meta || 60) + (c.oscar === 'won' ? 12 : c.oscar ? 6 : 0);
-  cand.sort((a, b) => rough(b) - rough(a));
-  cand = cand.slice(0, MAX_DETAILS);
+  // (every film scored 70+, every Best Picture nominee, everything by your directors), released by today
+  const today = new Date().toISOString().slice(0, 10);
+  const cand = [...pool.values()].filter(c => c.date.slice(0, 10) <= today && (c.meta >= MIN_META || c.oscar || c.byDir.size));
   const byId = new Map(cand.map(c => [c.id, c])), genreName = new Map();
-  for (let i = 0; i < cand.length; i += 250) {
+  for (let i = 0; i < cand.length; i += BATCH * 2) {
     if (!alive()) return null;
-    $('phase').textContent = `Reading film details… ${Math.min(i + 250, cand.length)} of ${cand.length}`;
-    for (const b of await sparql(qDetails(cand.slice(i, i + 250).map(c => c.id)))) {
+    $('phase').textContent = `Reading film details… ${Math.min(i + BATCH * 2, cand.length)} of ${cand.length}`;
+    const parts = [cand.slice(i, i + BATCH), cand.slice(i + BATCH, i + BATCH * 2)].filter(x => x.length);
+    for (const b of (await Promise.all(parts.map(x => sparql(qDetails(x.map(c => c.id)))))).flat()) {
       const c = byId.get(qid(b.f.value));
+      // the true first release: the lists above only see dates from 1980 on, so a re-release could pass as new
+      if (b.d && /^\d{4}-/.test(b.d.value) && b.d.value < c.date) { c.date = b.d.value; c.year = +b.d.value.slice(0, 4); }
       if (b.fl) c.title = b.fl.value; else if (b.fm && !c.title) c.title = b.fm.value;
       if (b.dir) { const d = qid(b.dir.value), n = b.dl ? b.dl.value : b.dm ? b.dm.value : ''; if (n || !c.dirs.has(d)) c.dirs.set(d, n || c.dirs.get(d) || ''); }
       if (b.g && b.gl) { c.genres.set(qid(b.g.value), b.gl.value.replace(/ film$/, '')); genreName.set(qid(b.g.value), b.gl.value.replace(/ film$/, '')); }
@@ -460,11 +462,11 @@ async function recommend(have, alive) {
     }
   }
   // score: critics + how well it fits what you collect
-  const owned = Math.max(1, myIds.length), thisYear = new Date().getFullYear();
+  const owned = Math.max(1, myIds.length);
   const share = g => (genreCount.get(g) || 0) / owned;
   const out = [];
   for (const c of cand) {
-    if (!c.title || c.year > thisYear || (c.dur && c.dur < 40)) continue;
+    if (!c.title || c.year < 1980 || (c.dur && c.dur < 40)) continue;
     const myDirs = [...c.dirs.keys()].filter(d => dirN.has(d));
     const fit = Math.max(0, ...[...c.genres.keys()].map(share));
     const topG = [...c.genres.keys()].sort((a, b) => share(b) - share(a))[0];
