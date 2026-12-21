@@ -46,7 +46,7 @@ h1{font-size:17px;font-weight:650;margin:0}
 .seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:3px;gap:2px}
 .seg button{border:0;background:none;border-radius:6px;padding:5px 11px;font-size:13.5px;color:var(--dim)}
 .seg button[aria-pressed=true]{background:var(--have);color:var(--text)}
-.seg button em{font-style:normal;opacity:.7;margin-left:4px;font-variant-numeric:tabular-nums}
+.seg button em{font-style:normal;margin-left:4px;font-variant-numeric:tabular-nums}
 .search{flex:1 1 180px;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 11px;font-size:13.5px}
 .sel{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 9px;font-size:13.5px}
 .notes{color:var(--bad);font-size:13px;margin:10px 0}
@@ -83,7 +83,7 @@ details.eps summary:hover{color:var(--text)}
 .itag{font:600 11px "Segoe UI",system-ui,sans-serif;color:#8cc8ff;border:1px solid rgba(120,190,255,.5);border-radius:10px;padding:0 6px;margin-left:8px;white-space:nowrap}
 .seg.show{flex-wrap:wrap;margin-bottom:6px}
 .seg.show button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);font-weight:600}
-.seg.show button.zero{opacity:.45}
+.seg.show button.zero{opacity:.8}
 .hint{color:var(--dim);font-size:13px;margin:2px 0 12px;min-height:1.4em}
 .res.rx{background:none;border:1px dashed #4a515c;color:var(--dim);font-weight:600}
 .file.extra .path{color:var(--dim)}
@@ -269,7 +269,10 @@ async function pickConnection(srv) {
   }
   if (!cands.length) throw new Error('no addresses published');
   await Promise.all(cands.map(async c => {
-    try { await plex(c.uri + '/identity', {'X-Plex-Token': srv.accessToken}, {timeout: 6000, noBody: true}); c.ok = true; } catch (e) {}
+    try {   // the answer must be this server: a shared server's home address can be another machine on this network, so no token over plain http
+      const who = await plex(c.uri + '/identity', /^https:/.test(c.uri) ? {'X-Plex-Token': srv.accessToken} : {}, {timeout: 6000});
+      c.ok = !srv.clientIdentifier || ((who || {}).MediaContainer || {}).machineIdentifier === srv.clientIdentifier;
+    } catch (e) {}
   }));
   const good = cands.filter(c => c.ok).sort((a, b) => a.rank - b.rank)[0];
   if (!good) throw new Error(`server did not answer on any of its ${cands.length} addresses`);
@@ -329,7 +332,7 @@ function filesOf(it) {
       const res = it.type === 'track' ? audioRes(m) : resolution(m), parts = m.Part || [];
       parts.forEach((p, i) => out.push({
         // what makes it the same file: server and path (servers shared with you may hide paths, so then the part's own id)
-        id: it.server + '|' + (p.file || 'part ' + (p.id || p.key || Math.random())), libs: [it.server + '|' + it.library],
+        id: it.server + '|' + (p.file || 'part ' + (p.id || p.key || Math.random())), libs: [it.server + '|' + it.library], cut: !!it.editionTitle,
         path: p.file || '(no path reported)', size: num(p.size) || 0, res, part: parts.length > 1 ? `part ${i + 1} of ${parts.length}` : '',
         codec: [m.videoCodec, m.audioCodec && (m.audioCodec + (m.audioChannels ? ' ' + channels(m.audioChannels) : ''))].filter(Boolean).join(' / ').toUpperCase(),
         container: String(m.container || '').toUpperCase(), dims: m.width && m.height ? `${m.width}×${m.height}` : '',
@@ -357,6 +360,7 @@ function markExtras(o, files) {
 }
 const close = (a, b) => !a || !b || Math.abs(a - b) <= Math.max(5 * 60000, 0.07 * Math.max(a, b));
 // "Set 1", "Part 2", "CD1", "Night 2", "Vol. II" in a file name -> "set1", "part2"...
+const CUT = /\b(extended|director'?s|theatrical|uncut|unrated|final cut|ultimate (cut|edition)|special edition|redux|open matte)\b/i;
 const ROMAN = ['', 'i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
 function sepOf(p) {   // at most two digits, so "The Truman Show 1998" is not show number 1998
   const m = /\b(set|part|pt|vol(?:ume)?|night|day|show|episode|ep)[ ._-]*(\d{1,2}|[ivx]+)\b/i.exec(p.split(/[\\/]/).pop());
@@ -394,7 +398,9 @@ function finish(o) {
     c.files.push(f);
   }
   o.parts = clusters.length;
-  for (const f of main) f.separate = clusters.length > 1;
+  // an extended or director's cut is longer on purpose: a different cut, not a mix-up to split in Plex
+  o.cuts = clusters.length > 1 && new Set(clusters.map(c => c.sep).filter(Boolean)).size < 2 && first.some(f => f.cut || CUT.test(f.path.split(/[\\/]/).pop()));
+  for (const f of main) f.separate = clusters.length < 2 ? '' : o.cuts ? 'different cut' : 'separate video';
   const dupe = clusters.filter(c => new Set(c.files.map(f => f.id)).size > 1);
   o.copies = Math.max(clusters.length ? 1 : 0, ...clusters.map(c => new Set(c.files.map(f => f.id)).size));
   o.size = files.reduce((t, f) => t + f.size, 0);
@@ -591,7 +597,7 @@ const FILTERS = [
   {k: 'ident', l: 'Identical', fn: o => !!o.ident, hint: 'The same file twice: exactly the same size and length. Files with the same letter (A, B) match each other. Safest to delete one.'},
   {k: 'quality', l: 'Different quality', fn: o => o.mixed, hint: 'The same title in different resolutions, e.g. 1080p and 4K.'},
   {k: 'split', l: 'On different disks', fn: o => o.split, hint: 'The copies are spread over more than one disk.'},
-  {k: 'mixed', l: 'Mixed-up titles', fn: o => o.parts > 1, hint: 'Plex has put different videos (different length, or Set 1 / Set 2) under one title. They are not copies. To fix it in Plex: open the title, ··· menu, Split.'},
+  {k: 'mixed', l: 'Mixed-up titles', fn: o => o.parts > 1 && !o.cuts, hint: 'Plex has put different videos (different length, or Set 1 / Set 2) under one title. They are not copies. To fix it in Plex: open the title, ··· menu, Split.'},
   {k: 'extras', l: 'With extras', fn: o => o.extras > 0, hint: 'Titles with bonus material (making-of, trailers, featurettes) that Plex keeps with them. Extras are shown but never counted as copies.'},
   {k: 'disks', l: 'By disk', fn: null, hint: 'Every file grouped under the disk it is on, with totals per disk.'},
 ];
@@ -653,7 +659,7 @@ function pathHtml(p) {
   return `${d ? `<b>${esc(d)}</b>${esc(p.slice(d.length))}` : esc(p)}<button class="copy1" data-path="${esc(p)}" title="Copy the full path">Copy path</button>`;
 }
 function fileRow(f, multiLib, label) {
-  return `<div class="file${f.extra ? ' extra' : ''}"><span class="res ${f.extra ? 'rx' : f.res.rank === 4 ? 'r4k' : ''}" title="${f.extra ? esc(f.res.label) : ''}">${f.extra ? 'Extra' : esc(f.res.label)}</span><span class="path">${label ? `<span class="ftitle">${esc(label)}</span>` : ''}${pathHtml(f.path)}${f.separate && !f.extra ? '<span class="itag xtag" title="Different length or a different set/part than the other file: a separate video, not a copy">separate video</span>' : ''}${f.extra ? `<span class="itag xtag" title="Bonus material Plex keeps with this title (not counted as a copy)">${esc(f.extra)}</span>` : ''}${f.ident ? `<span class="itag" title="Same size in bytes and same length as the other file with this tag">${esc(f.ident)}</span>` : ''}</span><span class="info">${esc(details(f, multiLib))}</span></div>`;
+  return `<div class="file${f.extra ? ' extra' : ''}"><span class="res ${f.extra ? 'rx' : f.res.rank === 4 ? 'r4k' : ''}" title="${f.extra ? esc(f.res.label) : ''}">${f.extra ? 'Extra' : esc(f.res.label)}</span><span class="path">${label ? `<span class="ftitle">${esc(label)}</span>` : ''}${pathHtml(f.path)}${f.separate && !f.extra ? `<span class="itag xtag" title="Different length or a different set/part than the other file: not a copy">${f.separate}</span>` : ''}${f.extra ? `<span class="itag xtag" title="Bonus material Plex keeps with this title (not counted as a copy)">${esc(f.extra)}</span>` : ''}${f.ident ? `<span class="itag" title="Same size in bytes and same length as the other file with this tag">${esc(f.ident)}</span>` : ''}</span><span class="info">${esc(details(f, multiLib))}</span></div>`;
 }
 const seasonsText = set => { const a = [...set].sort((x, y) => x - y), w = K().grp; if (w === 'disc' && a.length < 2) return ''; return !a.length ? '' : a.length === 1 ? `${w} ${a[0]}` : a.every((v, i) => !i || v === a[i - 1] + 1) ? `${w}s ${a[0]}–${a[a.length - 1]}` : `${w}s ${a.join(', ')}`; };
 function folderRow(g, multiLib) {
@@ -724,7 +730,7 @@ function render(keep) {
     }).join('') || none;
     return;
   }
-  $('list').innerHTML = list.slice(0, limit).map((m, i) => shw ? showCard(m, i, multiLib, false) : `<article class="movie"><h3>${esc(m.title)}${m.year ? ` <small>${m.year}</small>` : ''}${m.copies > 1 ? `<span class="dup">${m.copies} copies</span>` : ''}${m.parts > 1 ? `<span class="dup sep" title="Plex keeps these under one title, but their lengths or names differ: they are different videos, not copies">${m.parts} separate videos</span>` : ''}${splitBadge(m)}${identBadge(m)}</h3>${
+  $('list').innerHTML = list.slice(0, limit).map((m, i) => shw ? showCard(m, i, multiLib, false) : `<article class="movie"><h3>${esc(m.title)}${m.year ? ` <small>${m.year}</small>` : ''}${m.copies > 1 ? `<span class="dup">${m.copies} copies</span>` : ''}${m.parts > 1 ? `<span class="dup sep" title="Plex keeps these under one title, but their lengths or names differ: they are different videos, not copies">${m.parts} ${m.cuts ? 'different cuts' : 'separate videos'}</span>` : ''}${splitBadge(m)}${identBadge(m)}</h3>${
     m.files.map(f => fileRow(f, multiLib)).join('')}</article>`).join('') || none;
   $('list').insertAdjacentHTML('beforeend', moreBtn(list.length, limit));
 }

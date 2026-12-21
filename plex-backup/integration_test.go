@@ -619,13 +619,13 @@ func TestE2EScheduleAndSelfTest(t *testing.T) {
 		!strings.Contains(xml, "-notify") || !strings.Contains(xml, f.dest) {
 		t.Fatalf("task definition:\n%s", xml)
 	}
-	if s := currentSchedule(); s == nil || s.Day != "Sunday" || s.Time != "04:00" || s.Next == "" {
+	if s := currentSchedule(o); s == nil || s.Day != "Sunday" || s.Time != "04:00" || s.Next == "" {
 		t.Fatalf("schedule read back: %+v", s)
 	}
 	if err := run("unschedule", o); err != nil {
 		t.Fatal(err)
 	}
-	if currentSchedule() != nil {
+	if currentSchedule(o) != nil {
 		t.Fatal("schedule still reported after removal")
 	}
 	if err := run("unschedule", o); err == nil {

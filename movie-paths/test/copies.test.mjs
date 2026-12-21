@@ -51,3 +51,8 @@ test('a double episode is one file, and is no extra', () => {
   assert.equal(s.size, 6 * G); assert.equal(s.fileN, 2); assert.equal(s.folders[0].n, 2); assert.equal(s.episodes.length, 3); assert.equal(s.dupEps.length, 0);
   assert.equal(ctx.buildShows([ep(1, 1, d, med('1080', 'E:\\S01E01.mkv', 2, 45, 4))])[0].extras, 0);
 });
+test('an extended cut is a different cut, not a mix-up', () => {
+  const m = one(movie('L', 'M', 'A', med('1080', 'D:\\L [2001 Extended].mkv', 20, 228, 1), med('1080', 'D:\\L [2001].mkv', 15, 178, 2)));
+  assert.equal(m.parts, 2); assert.ok(m.cuts); assert.equal(m.copies, 1);
+  assert.ok(!one(movie('L', 'M', 'A', med('1080', 'D:\\L Set 1.mkv', 4, 57, 1), med('1080', 'D:\\L Set 2.mkv', 5, 94, 2))).cuts);
+});

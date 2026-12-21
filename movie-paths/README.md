@@ -28,7 +28,7 @@ One row of choices, pick one (each shows a count and a one-line explanation):
 - **Identical**: the same file twice: exactly the same size in bytes and the same length. Files tagged with the same letter (identical A, identical B) match each other. Plex gives no file hash, so this is a very strong match but not a byte-by-byte comparison.
 - **Different quality**: the same title in different resolutions, e.g. 1080p and 4K.
 - **On different disks**: the copies are spread over more than one disk.
-- **Mixed-up titles**: Plex has put different videos under one title (for example a concert's Set 1 and Set 2). Files only count as copies when their lengths match (within 5 minutes or 7%) and their names don't name a different set, part, volume, night or show; the others are tagged "separate video". Fix these in Plex with the title's ··· menu › Split.
+- **Mixed-up titles**: Plex has put different videos under one title (for example a concert's Set 1 and Set 2). Files only count as copies when their lengths match (within 5 minutes or 7%) and their names don't name a different set, part, volume, night or show; the others are tagged "separate video". A longer or shorter cut whose name says so (extended, director's cut, unrated...) is tagged "different cut" instead: not a copy, and not mixed up. Fix these in Plex with the title's ··· menu › Split.
 - **With extras**: titles that have bonus material Plex keeps with them (see Extras below).
 - **By disk**: every file grouped under its disk, with totals.
 

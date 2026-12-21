@@ -296,7 +296,7 @@ func plexForeign() bool {
 func processAlive(pid int) bool {
 	h, err := syscall.OpenProcess(0x1000 /*PROCESS_QUERY_LIMITED_INFORMATION*/, false, uint32(pid))
 	if err != nil {
-		return false
+		return err == syscall.ERROR_ACCESS_DENIED // it runs, under another account
 	}
 	defer syscall.CloseHandle(h)
 	var code uint32

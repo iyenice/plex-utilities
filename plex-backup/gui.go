@@ -49,7 +49,7 @@ func settingsPath() string {
 }
 
 func normalize(s Settings) Settings {
-	s.Dest = strings.Trim(strings.TrimSpace(s.Dest), `"`)
+	s.Dest = driveRoot(strings.Trim(strings.TrimSpace(s.Dest), `"`))
 	if s.Dest == "" {
 		s.Dest = defaultDest()
 	}
@@ -118,20 +118,21 @@ type Schedule struct {
 	Time     string `json:"time"`     // 04:00
 	Next     string `json:"next"`     // 2026-12-13 04:00
 	OtherExe string `json:"otherExe"` // set when the task runs a different PlexBackup.exe
+	Outdated bool   `json:"outdated"` // the task was made with other settings than the current ones
 }
 
 // parseTaskXML reads the day and time out of "schtasks /Query /XML" output.
 func parseTaskXML(out string) (day, at string, ok bool) {
-	day, at, _, ok = parseTask(out)
+	day, at, _, _, ok = parseTask(out)
 	return
 }
 
 // parseTask reads the day, time and program out of "schtasks /Query /XML" output.
-func parseTask(out string) (day, at, exe string, ok bool) {
+func parseTask(out string) (day, at, exe, args string, ok bool) {
 	if i := strings.Index(out, "<Task"); i >= 0 {
 		out = out[i:]
 	} else {
-		return "", "", "", false
+		return "", "", "", "", false
 	}
 	var t struct {
 		Triggers struct {
@@ -144,17 +145,19 @@ func parseTask(out string) (day, at, exe string, ok bool) {
 				}
 			}
 		}
-		Actions struct{ Exec struct{ Command string } }
+		Actions struct {
+			Exec struct{ Command, Arguments string }
+		}
 	}
 	if err := xml.Unmarshal([]byte(out), &t); err != nil {
-		return "", "", "", false
+		return "", "", "", "", false
 	}
 	ct := t.Triggers.CalendarTrigger
-	exe = strings.Trim(t.Actions.Exec.Command, `"`)
+	exe, args = strings.Trim(t.Actions.Exec.Command, `"`), strings.TrimSpace(t.Actions.Exec.Arguments)
 	if len(ct.ScheduleByWeek.DaysOfWeek.Days) == 0 || len(ct.StartBoundary) < 16 {
-		return "", "", exe, false
+		return "", "", exe, args, false
 	}
-	return ct.ScheduleByWeek.DaysOfWeek.Days[0].XMLName.Local, ct.StartBoundary[11:16], exe, true
+	return ct.ScheduleByWeek.DaysOfWeek.Days[0].XMLName.Local, ct.StartBoundary[11:16], exe, args, true
 }
 
 func nextRun(day, at string, now time.Time) string {
@@ -172,15 +175,18 @@ func nextRun(day, at string, now time.Time) string {
 	return ""
 }
 
-func currentSchedule() *Schedule {
+func currentSchedule(o options) *Schedule {
 	out, err := command("schtasks", "/Query", "/TN", taskName, "/XML").Output()
 	if err != nil {
 		return nil
 	}
-	day, at, exe, ok := parseTask(string(out))
+	day, at, exe, args, ok := parseTask(string(out))
 	s := &Schedule{Day: "scheduled"}
 	if ok {
 		s = &Schedule{Day: day, Time: at, Next: nextRun(day, at, time.Now())}
+		code := dayCodes[strings.ToLower(strings.TrimSpace(o.day))]
+		slow := strings.Contains(string(out), "<StartWhenAvailable>true") && !strings.Contains(string(out), normalPriority) // made by an older version
+		s.Outdated = args != taskArgs(o) || day != dayNames[code] || at != o.at || slow
 	}
 	if self, err := os.Executable(); err == nil && exe != "" && !strings.EqualFold(filepath.Clean(exe), filepath.Clean(self)) {
 		s.OtherExe = exe
@@ -225,7 +231,7 @@ func browse(path string) BrowseResult {
 			return res
 		}
 	}
-	path = filepath.Clean(path)
+	path = filepath.Clean(driveRoot(path))
 	res.Path = path
 	if parent := filepath.Dir(path); parent != path {
 		res.Parent = parent
@@ -279,7 +285,7 @@ type guiServer struct {
 	lastPing atomic.Int64
 	quitAt   atomic.Int64
 	runFn    func(cmd string, o options) error // replaced in tests
-	schedFn  func() *Schedule
+	schedFn  func(options) *Schedule
 }
 
 func newGUIServer(setPath string) *guiServer {
@@ -383,7 +389,7 @@ func (g *guiServer) handler() http.Handler {
 			"settings":    s,
 			"history":     parseHistory(string(hist), 8),
 			"versions":    versions,
-			"schedule":    g.schedFn(),
+			"schedule":    g.schedFn(s.options()),
 			"plexRunning": running,
 			"plexVersion": plexVersionFn(exe),
 			"plexFound":   exe != "",

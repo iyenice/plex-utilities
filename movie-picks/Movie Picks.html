@@ -46,7 +46,7 @@ h1{font-size:17px;font-weight:650;margin:0}
 .seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:3px;gap:2px}
 .seg button{border:0;background:none;border-radius:6px;padding:5px 11px;font-size:13.5px;color:var(--dim)}
 .seg button[aria-pressed=true]{background:var(--have);color:var(--text)}
-.seg button em{font-style:normal;opacity:.7;margin-left:4px;font-variant-numeric:tabular-nums}
+.seg button em{font-style:normal;margin-left:4px;font-variant-numeric:tabular-nums}
 .search{flex:1 1 180px;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 11px;font-size:13.5px}
 .sel{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 9px;font-size:13.5px}
 .notes{color:var(--bad);font-size:13px;margin:10px 0}
@@ -83,7 +83,7 @@ details.eps summary:hover{color:var(--text)}
 .itag{font:600 11px "Segoe UI",system-ui,sans-serif;color:#8cc8ff;border:1px solid rgba(120,190,255,.5);border-radius:10px;padding:0 6px;margin-left:8px;white-space:nowrap}
 .seg.show{flex-wrap:wrap;margin-bottom:6px}
 .seg.show button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);font-weight:600}
-.seg.show button.zero{opacity:.45}
+.seg.show button.zero{opacity:.8}
 .hint{color:var(--dim);font-size:13px;margin:2px 0 12px;min-height:1.4em}
 .res.rx{background:none;border:1px dashed #4a515c;color:var(--dim);font-weight:600}
 .file.extra .path{color:var(--dim)}
@@ -306,7 +306,10 @@ async function pickConnection(srv) {
   }
   if (!cands.length) throw new Error('no addresses published');
   await Promise.all(cands.map(async c => {
-    try { await plex(c.uri + '/identity', {'X-Plex-Token': srv.accessToken}, {timeout: 6000, noBody: true}); c.ok = true; } catch (e) {}
+    try {   // the answer must be this server: a shared server's home address can be another machine on this network, so no token over plain http
+      const who = await plex(c.uri + '/identity', /^https:/.test(c.uri) ? {'X-Plex-Token': srv.accessToken} : {}, {timeout: 6000});
+      c.ok = !srv.clientIdentifier || ((who || {}).MediaContainer || {}).machineIdentifier === srv.clientIdentifier;
+    } catch (e) {}
   }));
   const good = cands.filter(c => c.ok).sort((a, b) => a.rank - b.rank)[0];
   if (!good) throw new Error(`server did not answer on any of its ${cands.length} addresses`);
@@ -321,8 +324,8 @@ function imdbOf(it) {
   const m = /imdb:\/\/(tt\d+)/.exec(it.guid || '');
   return m ? m[1] : '';
 }
-const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
-  .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(the|a|an) /, '');
+const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/\p{M}+/gu, '')
+  .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^(the|a|an) /, '');
 
 async function readMovies(alive) {
   const notes = [], have = [], libs = [];
@@ -414,10 +417,11 @@ async function recommend(have, alive) {
       if (b.g && !seenG.has(b.im.value + b.g.value)) { seenG.add(b.im.value + b.g.value); genreCount.set(qid(b.g.value), (genreCount.get(qid(b.g.value)) || 0) + 1); }
     }
   }
-  const pool = new Map();   // film qid -> candidate
+  const pool = new Map(), gotIt = new Set();   // film qid -> candidate; films you own (Wikidata can list two IMDb IDs for one film)
   const add = (b) => {
     const id = qid(b.f.value), im = b.im.value;
-    if (!/^tt\d+$/.test(im) || mine.has(im)) return null;
+    if (mine.has(im)) gotIt.add(id);
+    if (!/^tt\d+$/.test(im) || gotIt.has(id)) return null;
     let c = pool.get(id);
     if (!c) { c = {id, imdb: im, year: 9999, date: '9999', meta: 0, oscar: '', byDir: new Set(), title: '', dirs: new Map(), genres: new Map(), dur: 0}; pool.set(id, c); }
     if (b.d && /^\d{4}-/.test(b.d.value) && b.d.value < c.date) { c.date = b.d.value; c.year = +b.d.value.slice(0, 4); }
@@ -443,7 +447,7 @@ async function recommend(have, alive) {
   const dirN = new Map(topDirs);
   // (every film scored 70+, every Best Picture nominee, everything by your directors), released by today
   const today = new Date().toISOString().slice(0, 10);
-  const cand = [...pool.values()].filter(c => c.date.slice(0, 10) <= today && (c.meta || c.date.slice(0, 10) !== today.slice(0, 4) + '-01-01') && (c.meta >= MIN_META || c.oscar || c.byDir.size));
+  const cand = [...pool.values()].filter(c => !gotIt.has(c.id) && c.date.slice(0, 10) <= today && (c.meta || c.date.slice(0, 10) !== today.slice(0, 4) + '-01-01') && (c.meta >= MIN_META || c.oscar || c.byDir.size));
   const byId = new Map(cand.map(c => [c.id, c])), genreName = new Map();
   for (let i = 0; i < cand.length; i += BATCH * 2) {
     if (!alive()) return null;

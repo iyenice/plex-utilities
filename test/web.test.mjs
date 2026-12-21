@@ -1,0 +1,63 @@
+// Tests for the browser tools' matching and connection rules, run on the real page scripts.
+// From the repo root:  node --test test/web.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import vm from 'node:vm';
+const file = f => new URL('../' + encodeURI(f), import.meta.url);
+function load(f, fetch) {
+  const el = () => new Proxy({ classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, children: [], style: {}, dataset: {} }, { set: (t, k, v) => (t[k] = v, true) });
+  const els = {}, store = () => ({ getItem: () => null, setItem() {}, removeItem() {} });
+  const ctx = { window: {}, document: { getElementById: id => (els[id] ||= el()) }, localStorage: store(), sessionStorage: store(), crypto: globalThis.crypto,
+    URLSearchParams, URL, AbortController, setTimeout, clearTimeout, console, location: { protocol: 'file:' }, navigator: {}, addEventListener() {}, fetch };
+  const js = readFileSync(file(f), 'utf8').match(/<script>([\s\S]*)<\/script>/)[1];
+  vm.runInNewContext(js + ';globalThis.X = {norm: typeof norm === "function" ? norm : null, setSparql: f => { sparql = f; }};'.replace('norm: typeof norm === "function" ? norm : null', js.includes('const norm') ? 'norm' : 'norm: null')
+    .replace('setSparql: f => { sparql = f; }', js.includes('function sparql') ? 'setSparql: f => { sparql = f; }' : ''), ctx);
+  return ctx;
+}
+const TOOLS = ['movie-paths/Movie Paths.html', 'missing-movies/Missing Movies.html', 'movie-picks/Movie Picks.html', 'missing-seasons/Missing Seasons.html'];
+
+for (const f of TOOLS) test(f + ': a shared server is not confused with a machine on this network', async () => {
+  const leaked = [];
+  const app = load(f, async u => {
+    const x = new URL(u), here = x.host.startsWith('192.');
+    if (here && x.searchParams.get('X-Plex-Token')) leaked.push(u);
+    return { ok: true, status: 200, json: async () => ({ MediaContainer: { machineIdentifier: here ? 'MINE' : 'FRIEND' } }) };
+  });
+  const got = await app.pickConnection({ clientIdentifier: 'FRIEND', accessToken: 'T', connections: [
+    { uri: 'https://a.plex.direct:32400', local: false }, { uri: 'http://192.168.1.10:32400', address: '192.168.1.10', port: 32400, local: true }] });
+  assert.equal(got, 'https://a.plex.direct:32400'); assert.equal(leaked.length, 0, 'token sent to a stranger');
+});
+
+const mm = load(TOOLS[1]);
+function series(films, have) {
+  const rows = films.flatMap(([q, t, ims, y]) => (ims.length ? ims : [null]).map(im => ({ series: { value: 'x/Q1' }, sl: { value: 'S' }, film: { value: 'x/' + q }, fl: { value: t },
+    type: { value: 'x/Q11424' }, d: { value: y + '-06-01T00:00:00Z' }, ...(im && { im: { value: im } }) })));
+  return mm.buildSeries(rows, have.map(([title, year, imdb]) => ({ title, year, imdb, library: 'M' })))[0].films.map(f => f.title + ':' + f.state).join();
+}
+test('a film you own is never "missing" because of its IMDb IDs', () => {
+  assert.equal(series([['Q2', 'One', ['tt1'], 2000], ['Q3', 'Two', ['tt2', 'tt22'], 2002]], [['One', 2000, 'tt1'], ['Two', 2002, 'tt22']]), 'One:have,Two:have');
+  assert.equal(series([['Q2', 'One', ['tt1'], 2000], ['Q3', 'Two', [], 2002]], [['One', 2000, 'tt1'], ['Two', 2002, 'tt2']]), 'One:have,Two:have');
+});
+test('a different film with the same title is still missing', () =>
+  assert.equal(series([['Q2', 'One', ['tt1'], 2000], ['Q3', 'Saw', ['tt3'], 2003]], [['One', 2000, 'tt1'], ['Saw', 2004, 'tt4']]), 'One:have,Saw:miss'));
+test('non-Latin titles are compared, not blanked', () => {
+  assert.equal(series([['Q2', 'One', ['tt1'], 2000], ['Q3', '千と千尋', ['tt3'], 2001]], [['One', 2000, 'tt1'], ['Сталкер', 2001, '']]), 'One:have,千と千尋:miss');
+  assert.ok(mm.X.norm('Сталкер')); assert.equal(mm.X.norm('The Şaban & Co.'), 'saban and co');
+});
+test('films dated only with this year are not missing yet', () => {
+  const y = new Date().getFullYear(), row = (q, d) => ({ series: { value: 'x/Q1' }, film: { value: 'x/' + q }, fl: { value: q }, im: { value: 'tt' + q.slice(1) }, d: { value: d } });
+  assert.equal(mm.buildSeries([row('Q1', '2000-05-05T00:00:00Z'), row('Q2', y + '-01-01T00:00:00Z')], [{ title: 'Q1', year: 2000, imdb: 'tt1' }])[0].films[1].state, 'soon');
+});
+test('Movie Picks: owned, old and unreleased films are not suggested', async () => {
+  const pk = load(TOOLS[2]), v = x => ({ value: x }), m = (q, im, d) => ({ f: v('x/' + q), im: v(im), score: v('90/100'), d: v(d + 'T00:00:00Z') });
+  pk.X.setSparql(async q => q.includes('?im ?dir ?g') ? [] : q.includes('P444') ? [m('Q3', 'tt2', '2002-01-02'), m('Q3', 'tt22', '2002-01-02'), m('Q4', 'tt4', '1982-01-02'), m('Q5', 'tt5', '2999-01-02'), m('Q6', 'tt6', '2010-02-02')]
+    : q.includes('?fl ?fm ?dir') ? [['Q3', 'Two'], ['Q4', 'Yojimbo', '1961-04-25'], ['Q5', 'Future'], ['Q6', 'Good']].filter(([i]) => q.includes('wd:' + i + ' ') || q.includes('wd:' + i + '}') || q.includes('wd:' + i + '\n')).map(([i, t, d]) => ({ f: v('x/' + i), fl: v(t), ...(d && { d: v(d + 'T00:00:00Z') }) })) : []);
+  assert.equal((await pk.recommend([{ imdb: 'tt22', title: 'Two', year: 2002 }], () => true)).picks.map(p => p.title).join(), 'Good');
+});
+test('Plex Tools.html is up to date with the separate tools', () => {
+  const before = readFileSync(file('plex-tools/Plex Tools.html'), 'utf8');
+  execFileSync(process.execPath, [new URL('../plex-tools/build.mjs', import.meta.url).pathname]);
+  assert.equal(readFileSync(file('plex-tools/Plex Tools.html'), 'utf8'), before, 'run: node plex-tools/build.mjs');
+});

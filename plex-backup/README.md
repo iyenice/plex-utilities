@@ -13,7 +13,8 @@ One file (`PlexBackup.exe`), no installation, no dependencies.
 - Stops Plex, copies its settings and data, and starts Plex again as soon as the
   copy is finished (only if it was running before).
 - Exports the Plex registry settings to a dated `.reg` file (last 8 kept).
-- Saves the database as a dated zip version (last 8 kept; change with `-keep`).
+- Saves the database as a dated zip version (last 8 kept; change with `-keep`). The
+  newest version that passed Plex's own check is always kept, even if it is older.
 - Mirrors the data folder (posters, metadata, plug-ins, codecs) to the backup;
   later runs copy only files that changed.
 - Checks database integrity before backing up. If the database is corrupt, good
@@ -26,6 +27,11 @@ One file (`PlexBackup.exe`), no installation, no dependencies.
 - Refuses to run if Plex's settings are not in this Windows user's registry, or if
   Plex runs under another account, as a service, or with administrator rights.
 - Stops with an error if Plex starts again during the copy.
+- Refuses to back up over the backup of another Plex server, or to replace a backup
+  that has libraries with a Plex that has none (for example right after reinstalling).
+- Folders in the Plex data folder that are links to another place (for example
+  `Metadata` moved to a bigger disk) are not copied. They are named in the result, the
+  backup is not called verified, and a restore names them again.
 - Only one backup or restore can use a backup folder at a time (`backup.lock`).
 - If the file copy is cut off, the backup folder is marked `BACKUP-INCOMPLETE.txt`
   until a later backup completes.
@@ -37,7 +43,7 @@ One file (`PlexBackup.exe`), no installation, no dependencies.
 - Writes `backup-manifest.json` last, only when a backup has fully succeeded: the
   database version, its SHA-256, the integrity result and the registry export.
 - A backup is **verified** only when Plex's own SQLite confirmed both databases are
-  intact. If that check cannot run, the backup is kept but shown as
+  intact, in the original and in the copy on the backup drive. If that check cannot run, the backup is kept but shown as
   "Completed, not verified". A corrupt database stops the backup.
 - Writes the result of every run to `backup-history.log`.
 
@@ -163,6 +169,9 @@ Shut down Plex on the old machine afterwards: two servers with the same identity
   can read the backup folder can use your Plex account. Keep it on a drive only you
   can read and never share it. Plex Backup does not encrypt it.
 - If two drives swapped letters with each other, the fix reports it but does not change them.
+- Links are looked for in the top three folder levels only.
+- If you run the exe as administrator and restore, Plex may be started as administrator
+  too, and backups then refuse to run. Close Plex and start it normally.
 - The failure alert is a desktop window. If the scheduled task cannot run at all (for
   example nobody is signed in, or the exe was moved), there is no alert; the window
   warns when the task points to another copy of the exe.
@@ -181,6 +190,7 @@ Shut down Plex on the old machine afterwards: two servers with the same identity
 | Real Plex Media Server: backup, wipe, restore with the same server identity | Tested with a small, new Plex install; not yet with a large library |
 | Drive-letter check and fix, damaged database | Tested on Windows Server with a virtual disk |
 | Task Scheduler run, desktop alert, Edge window | Tested on Windows Server; not yet on Windows 10/11 |
+| Changes after 22 Dec 2026 listed as "Windows pending" in `../AUDIT.md` | Tested with simulated tools only |
 | Earlier report of a Claude sign-in prompt next to the window | UNVERIFIED (not reproduced) |
 
 ## Performance
@@ -215,6 +225,14 @@ Plex, not on your everyday Plex.
    run the exe as administrator, Fix puts it back.
 
 ## Release notes
+
+### Not released yet
+Fixes from the December 2026 audit (details in `../AUDIT.md`): another or empty Plex no
+longer replaces the backup; folders with `[ ]` in their name and whole drives (`E:\`)
+work; your own `Data` folder is safe next to a `Versions` folder; Plex keeps normal
+priority after the weekly backup; linked folders are reported; the copy itself is
+checked; the last checked database is always kept; the window warns when the weekly
+task still uses old settings. Weekly task: open the window once and save the schedule again.
 
 ### 1.0.0 (2026-12-15)
 First release.

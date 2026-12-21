@@ -34,7 +34,7 @@ See [plex-backup/README.md](plex-backup/README.md) for features, usage and relea
 Download `missing-seasons/Missing Seasons.html` and open it in a browser straight from
 disk. It does not work when hosted on a website (see its handoff notes).
 
-Tests (Node 18 or newer, no packages): `node --test missing-seasons/test/compare.test.mjs`
+Tests of all browser tools (Node 20 or newer, no packages): `node --test test/*.mjs */test/*.mjs`
 
 ## Using Movie Paths
 
@@ -51,7 +51,7 @@ Download `movie-picks/Movie Picks.html` and open it in a browser straight from d
 ## Notes
 
 - Built exes are not committed to the code; they are attached to releases.
-- Each tool has a `HANDOFF.md` with design decisions, test notes and next steps.
+- Plex Backup and Missing Seasons have a `HANDOFF.md` with design decisions and test notes. `AUDIT.md` lists every known defect, fix and open risk.
 - Nothing here contains account tokens or server addresses. Keep your own Plex Backup
   folders private: their `.reg` files hold your Plex account token.
 

@@ -7,6 +7,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -19,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -304,11 +306,25 @@ func excludes(o options) []string {
 	return ex
 }
 
-func prune(dir, pattern string, keep int) {
-	files, _ := filepath.Glob(filepath.Join(dir, pattern))
-	sort.Strings(files) // names carry a sortable timestamp
+// filesIn lists the files in dir whose name matches pattern, sorted by name.
+// (filepath.Glob would treat [ ] in the folder's own path as wildcards.)
+func filesIn(dir, pattern string) []string {
+	var out []string
+	entries, _ := os.ReadDir(dir) // sorted by name
+	for _, e := range entries {
+		if ok, _ := filepath.Match(pattern, e.Name()); ok {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	return out
+}
+
+func prune(dir, pattern string, keep int, except ...string) {
+	files := filesIn(dir, pattern) // names carry a sortable timestamp
 	for i := 0; i < len(files)-keep; i++ {
-		os.Remove(files[i])
+		if !slices.Contains(except, filepath.Base(files[i])) {
+			os.Remove(files[i])
+		}
 	}
 }
 
@@ -451,6 +467,8 @@ func extractDBVersion(zipPath, dbDir string) error {
 	return nil
 }
 
+var verifyZipFn = verifyZip // replaced in tests
+
 // verifyZip reads every entry to the end, which makes archive/zip check each
 // CRC, and returns the SHA-256 of the zip file itself.
 func verifyZip(path string) (string, error) {
@@ -573,7 +591,7 @@ func versionStep(dbDir, verDir, stamp, status string) (zipPath, sum string, err 
 	if err != nil {
 		return "", "", fmt.Errorf("could not save database version: %v", err)
 	}
-	if sum, err = verifyZip(zp); err != nil {
+	if sum, err = verifyZipFn(zp); err != nil {
 		os.Remove(zp)
 		return "", "", fmt.Errorf("the new database version did not read back correctly (%v); older versions were kept", err)
 	}
@@ -582,9 +600,7 @@ func versionStep(dbDir, verDir, stamp, status string) (zipPath, sum string, err 
 }
 
 func listVersions(dest string) []string {
-	v, _ := filepath.Glob(filepath.Join(dest, "Versions", "PlexDB_*.zip"))
-	sort.Strings(v)
-	return v
+	return filesIn(filepath.Join(dest, "Versions"), "PlexDB_*.zip")
 }
 
 func appendHistory(dest, msg string) {
@@ -707,7 +723,11 @@ func parseTime(s string) (string, error) {
 
 // taskArgs: the arguments the scheduled task passes to the exe.
 func taskArgs(o options) string {
-	c := fmt.Sprintf(`backup -dest "%s" -keep %d -notify`, o.dest, o.keep)
+	dest := o.dest
+	if strings.HasSuffix(dest, `\`) { // "E:\": a single backslash would escape the closing quote
+		dest += `\`
+	}
+	c := fmt.Sprintf(`backup -dest "%s" -keep %d -notify`, dest, o.keep)
 	if o.logs {
 		c += " -logs"
 	}
@@ -737,6 +757,10 @@ func startBoundary(now time.Time, at string) string {
 	return d.Format("2006-01-02") + "T" + at + ":00"
 }
 
+// normalPriority: tasks run at 7 (below normal, slow disk access) unless told
+// otherwise, and Plex, started again by the backup, would keep that priority.
+const normalPriority = "<Priority>4</Priority>"
+
 // buildTaskXML: weekly task definition that catches up a missed run as soon as
 // possible (StartWhenAvailable).
 func buildTaskXML(exe, args, dayName, at string, now time.Time) string {
@@ -759,6 +783,7 @@ func buildTaskXML(exe, args, dayName, at string, now time.Time) string {
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <StartWhenAvailable>true</StartWhenAvailable>
     <ExecutionTimeLimit>PT12H</ExecutionTimeLimit>
+    ` + normalPriority + `
     <Enabled>true</Enabled>
   </Settings>
   <Actions Context="Author">
@@ -781,12 +806,17 @@ func utf16File(text string) []byte {
 // createTask registers a weekly task. It first tries the XML form (with
 // catch-up); if Windows rejects that, it falls back to a plain weekly task.
 func createTask(name, exe, args, day, at string) (catchUp bool, err error) {
-	tmp := filepath.Join(os.TempDir(), "plexbackup-task.xml")
+	f, err := os.CreateTemp("", "plexbackup-task-*.xml") // own name: two runs at once must not mix their tasks
+	if err != nil {
+		return false, err
+	}
+	f.Close()
+	tmp := f.Name()
+	defer os.Remove(tmp)
 	if err := os.WriteFile(tmp, utf16File(buildTaskXML(exe, args, dayNames[day], at, time.Now())), 0644); err != nil {
 		return false, err
 	}
 	out, err := command("schtasks", "/Create", "/TN", name, "/XML", tmp, "/F").CombinedOutput()
-	os.Remove(tmp)
 	if err == nil {
 		return true, nil
 	}
@@ -889,12 +919,12 @@ func overlap(a, b string) bool {
 
 // isBackupFolder: the folder already holds a Plex Backup (any version).
 func isBackupFolder(dest string) bool {
-	for _, n := range []string{"DriveMap.json", "Versions", "backup-history.log", manifestFile} {
+	for _, n := range []string{"DriveMap.json", "backup-history.log", manifestFile} {
 		if exists(filepath.Join(dest, n)) {
 			return true
 		}
 	}
-	return false
+	return len(listVersions(dest)) > 0
 }
 
 // checkBackupDest refuses folders where mirroring could delete unrelated files.
@@ -912,10 +942,15 @@ func checkBackupDest(dest, dataDir string) error {
 // folder at once (for example the weekly task and a manual run).
 func acquireLock(dest string) (release func(), err error) {
 	p := filepath.Join(dest, lockFile)
+	host, _ := os.Hostname()
 	if b, e := os.ReadFile(p); e == nil {
 		var pid int
 		fmt.Sscanf(string(b), "pid %d", &pid)
-		if fi, e := os.Stat(p); e == nil && (time.Since(fi.ModTime()) > lockMaxAge || pid <= 0 || !processAliveFn(pid)) {
+		// a process on another computer (shared backup folder) cannot be looked up here
+		_, owner, _ := strings.Cut(string(b), "computer ")
+		owner, _, _ = strings.Cut(owner, ",")
+		elsewhere := owner != "" && !strings.EqualFold(owner, host)
+		if fi, e := os.Stat(p); e == nil && (time.Since(fi.ModTime()) > lockMaxAge || !elsewhere && (pid <= 0 || !processAliveFn(pid))) {
 			os.Remove(p) // left behind by a run that was cut off
 		}
 	}
@@ -926,18 +961,16 @@ func acquireLock(dest string) (release func(), err error) {
 		}
 		return nil, fmt.Errorf("cannot write to the backup folder: %v", e)
 	}
-	fmt.Fprintf(f, "pid %d, started %s\r\n", os.Getpid(), time.Now().Format("2006-01-02 15:04:05"))
+	fmt.Fprintf(f, "pid %d, computer %s, started %s\r\n", os.Getpid(), host, time.Now().Format("2006-01-02 15:04:05"))
 	f.Close()
 	return func() { os.Remove(p) }, nil
 }
 
-// validateReg accepts only a reg.exe export of the Plex key: every section
-// must be that key or below it, and nothing may be deleted. A tampered file
-// can therefore not change other parts of the registry.
-func validateReg(path string) error {
+// regLines reads a .reg file as text lines.
+func regLines(path string) ([]string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	text := string(b)
 	if len(b) >= 2 && b[0] == 0xFF && b[1] == 0xFE { // reg.exe writes UTF-16LE
@@ -947,7 +980,78 @@ func validateReg(path string) error {
 		}
 		text = string(utf16.Decode(u))
 	}
-	lines := strings.Split(strings.ReplaceAll(text, "\r", ""), "\n")
+	return strings.Split(strings.ReplaceAll(text, "\r", ""), "\n"), nil
+}
+
+// serverID returns the identity of the Plex server in a registry export, or "".
+func serverID(regFile string) string {
+	lines, _ := regLines(regFile)
+	for _, l := range lines {
+		if v, ok := strings.CutPrefix(l, `"ProcessedMachineIdentifier"=`); ok {
+			return strings.Trim(v, `"`)
+		}
+	}
+	return ""
+}
+
+// lastServerID returns the server the last finished backup in dest belongs to.
+// The manifest names that backup's export; file dates can mislead (a wrong clock).
+func lastServerID(dest, except string) string {
+	regDir := filepath.Join(dest, "Registry")
+	id := ""
+	if m := loadManifest(dest); m.Registry != "" {
+		id = serverID(filepath.Join(regDir, filepath.Base(m.Registry)))
+	}
+	if id != "" {
+		return id
+	}
+	for _, r := range filesIn(regDir, "PlexMediaServer_*.reg") {
+		if r != except {
+			id = cmp.Or(serverID(r), id) // the newest that has one
+		}
+	}
+	return id
+}
+
+// linkedDirs lists folders that are links to somewhere else (Metadata moved to
+// a bigger disk, for example). Robocopy skips them (/XJ), so they are not in the
+// backup. Only the top three levels are looked at: reading all of a large
+// library's folders would take minutes, and links are made at the top.
+func linkedDirs(root string, excludeTop []string) []string {
+	var out []string
+	var walk func(rel string, depth int)
+	walk = func(rel string, depth int) {
+		entries, _ := os.ReadDir(filepath.Join(root, rel))
+		for _, e := range entries {
+			r := filepath.Join(rel, e.Name())
+			skip := false
+			for _, x := range excludeTop {
+				skip = skip || strings.EqualFold(r, x)
+			}
+			if skip {
+				continue
+			}
+			if e.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 { // junctions are "irregular" to Go
+				if fi, err := os.Stat(filepath.Join(root, r)); err != nil || fi.IsDir() {
+					out = append(out, r)
+				}
+			} else if e.IsDir() && depth < 3 {
+				walk(r, depth+1)
+			}
+		}
+	}
+	walk("", 1)
+	return out
+}
+
+// validateReg accepts only a reg.exe export of the Plex key: every section
+// must be that key or below it, and nothing may be deleted. A tampered file
+// can therefore not change other parts of the registry.
+func validateReg(path string) error {
+	lines, err := regLines(path)
+	if err != nil {
+		return err
+	}
 	if !strings.HasPrefix(strings.TrimPrefix(lines[0], "\ufeff"), "Windows Registry Editor Version 5.00") {
 		return errors.New("not a registry export")
 	}
@@ -988,6 +1092,17 @@ type Manifest struct {
 	Integrity                                    string // ok | unknown
 	Registry                                     string
 	Verified                                     bool
+	NotIncluded                                  []string `json:",omitempty"` // linked folders
+	LastChecked                                  string   `json:",omitempty"` // newest zip that passed Plex's own check
+}
+
+// loadManifest reads the last finished backup's manifest; empty if there is none.
+func loadManifest(dest string) (m Manifest) {
+	b, _ := os.ReadFile(filepath.Join(dest, manifestFile))
+	if json.Unmarshal(b, &m) != nil {
+		return Manifest{}
+	}
+	return m
 }
 
 func writeJSONFile(path string, v any) error {
@@ -1031,15 +1146,17 @@ func doBackup(o options) (summary string, err error) {
 		return "", err
 	}
 	defer release()
-	if old, _ := filepath.Glob(filepath.Join(verDst, "*.tmp")); len(old) > 0 {
-		for _, f := range old { // half-written zips from a run that was cut off
-			os.Remove(f)
-		}
+	for _, f := range filesIn(verDst, "*.tmp") { // half-written zips from a run that was cut off
+		os.Remove(f)
 	}
 	if err := spaceCheck(o, dataDir, dataDst); err != nil {
 		return "", err
 	}
 	stamp := nowFn().Format("2006-01-02_150405")
+	linked := linkedDirs(dataDir, excludes(o))
+	if len(linked) > 0 {
+		fmt.Printf("WARNING: these folders are links to another place and are NOT in the backup: %s\n", strings.Join(linked, ", "))
+	}
 
 	wasRunning, plexExe := runningPlexFn()
 	if plexExe == "" {
@@ -1069,6 +1186,10 @@ func doBackup(o options) (summary string, err error) {
 		os.Remove(regFile)
 		return "", fmt.Errorf("the registry export is not usable: %v", err)
 	}
+	if was, now := lastServerID(o.dest, regFile), serverID(regFile); was != "" && now != "" && was != now {
+		os.Remove(regFile) // a restore uses the newest export
+		return "", errors.New("this folder holds the backup of another Plex server, and backing up here would replace it. To bring that server to this computer, use Restore. To back up this Plex, choose another backup folder")
+	}
 	fmt.Println("Registry     :", regFile)
 
 	// 2) integrity first: a corrupt database must not touch the mirror, nor replace
@@ -1083,6 +1204,10 @@ func doBackup(o options) (summary string, err error) {
 	// 3) drive map
 	host, _ := os.Hostname()
 	libs, libErr := readLibraries(dataDir, plexExe)
+	if old, err := loadMap(o.dest); libErr == nil && len(libs) == 0 && err == nil && len(old.Libraries) > 0 {
+		os.Remove(regFile)
+		return "", fmt.Errorf("Plex has no libraries, but the last backup has %d library folders. Backing up now would replace a good backup with an empty one. To get the libraries back, use Restore. If Plex is meant to be empty, choose another backup folder", len(old.Libraries))
+	}
 	m := DriveMap{
 		Created:      nowFn().Format("2006-01-02T15:04:05"),
 		ComputerName: host,
@@ -1125,6 +1250,17 @@ func doBackup(o options) (summary string, err error) {
 	// 5) Plex can run again: the database version is made from the finished copy,
 	// which was taken while Plex was stopped.
 	restart()
+	fmt.Println("Checking the copy...")
+	switch checkDatabases(findPlexFile(plexExe, "Plex SQLite.exe"), dbDirOf(dataDst)) {
+	case dbCorrupt:
+		// same size and date as the original: without this, robocopy would never copy it again
+		for _, n := range dbFileNames() {
+			os.Chtimes(filepath.Join(dbDirOf(dataDst), n), time.Unix(0, 0), time.Unix(0, 0))
+		}
+		return "", errors.New("the copy of the database on the backup drive is damaged, although Plex's own database is fine. Check the backup drive. Older database versions were kept")
+	case dbUnknown:
+		status = dbUnknown
+	}
 	zp, sum, err := versionStep(dbDirOf(dataDst), verDst, stamp, status)
 	if err != nil {
 		return "", err
@@ -1132,17 +1268,29 @@ func doBackup(o options) (summary string, err error) {
 
 	// 6) completion: manifest last, then remove old copies
 	man := Manifest{App: appVersion, Created: m.Created, Computer: host, PlexVersion: m.PlexVersion, DataDir: dataDir,
-		Database: filepath.Base(zp), DatabaseSHA256: sum, Integrity: status, Registry: filepath.Base(regFile), Verified: status == dbOK}
+		Database: filepath.Base(zp), DatabaseSHA256: sum, Integrity: status, Registry: filepath.Base(regFile), Verified: status == dbOK && len(linked) == 0, NotIncluded: linked}
+	man.LastChecked = man.Database
+	if status != dbOK {
+		old := loadManifest(o.dest)
+		man.LastChecked = old.LastChecked
+		if old.LastChecked == "" && old.Integrity == dbOK { // written before LastChecked existed
+			man.LastChecked = old.Database
+		}
+	}
 	if err := writeJSONFile(filepath.Join(o.dest, manifestFile), man); err != nil {
 		return "", fmt.Errorf("could not write %s: %v", manifestFile, err)
 	}
 	os.Remove(flag)
-	prune(verDst, "PlexDB_*.zip", o.keep)
+	prune(verDst, "PlexDB_*.zip", o.keep, man.LastChecked)
 	prune(regDst, "PlexMediaServer_*.reg", keepReg)
 	prune(logDst, "backup_*.log", keepLogs)
 	if man.Verified {
 		fmt.Println("\nBACKUP COMPLETE AND VERIFIED.")
 		return "verified", nil
+	}
+	if len(linked) > 0 {
+		fmt.Println("\nBACKUP DONE, BUT NOT COMPLETE: linked folders are not in it: " + strings.Join(linked, ", "))
+		return "without linked folders (copy these yourself): " + strings.Join(linked, ", "), nil
 	}
 	fmt.Println("\nBACKUP COMPLETE, NOT VERIFIED: the database integrity check could not run.")
 	return "not verified (integrity check unavailable)", nil
@@ -1342,8 +1490,7 @@ func doRestore(o options) (err error) {
 	} else if _, err := verifyZip(zp); err != nil {
 		return fmt.Errorf("database version %s is not usable (%v). Nothing was changed", filepath.Base(zp), err)
 	}
-	regs, _ := filepath.Glob(filepath.Join(o.dest, "Registry", "PlexMediaServer_*.reg"))
-	sort.Strings(regs)
+	regs := filesIn(filepath.Join(o.dest, "Registry"), "PlexMediaServer_*.reg")
 	if len(regs) == 0 {
 		return errors.New("the backup has no registry export (Plex settings and server identity). Nothing was changed")
 	}
@@ -1389,6 +1536,9 @@ func doRestore(o options) (err error) {
 		}
 	}
 
+	if m := loadManifest(o.dest); len(m.NotIncluded) > 0 {
+		fmt.Printf("WARNING: these folders were links and are NOT in this backup; put them back yourself: %s\n", strings.Join(m.NotIncluded, ", "))
+	}
 	if exists(filepath.Join(o.dest, incompleteFlag)) {
 		fmt.Println("WARNING: the last backup did not finish, so posters and metadata in Data may be incomplete (the database comes from its own verified version).")
 		if o.strict {
@@ -1685,8 +1835,16 @@ func defaultDest() string {
 	return filepath.Join(filepath.Dir(exe), "PlexBackup")
 }
 
+// driveRoot turns "E:", which Windows reads as "the current folder on E:", into "E:\".
+func driveRoot(p string) string {
+	if len(p) == 2 && p[1] == ':' {
+		return p + `\`
+	}
+	return p
+}
+
 func run(cmd string, o options) error {
-	o.dest = filepath.Clean(o.dest)
+	o.dest = filepath.Clean(driveRoot(o.dest))
 	if abs, err := filepath.Abs(o.dest); err == nil {
 		o.dest = abs
 	}

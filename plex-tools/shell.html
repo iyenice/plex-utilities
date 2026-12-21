@@ -159,7 +159,7 @@ async function get(url, params, timeout) {
   try {
     const r = await fetch(url + '?' + q, {headers: {Accept: 'application/json'}, cache: 'no-store', signal: ctl.signal});
     if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status + ' from ' + new URL(url).host), {status: r.status});
-    return url.endsWith('/identity') ? null : await r.json();
+    return await r.json();
   } finally { clearTimeout(timer); }
 }
 function once(key, make) {   // a failed read is forgotten, so "Try again" really tries again

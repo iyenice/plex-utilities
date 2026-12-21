@@ -121,7 +121,7 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
   <h2 id="mT">Move to a new PC</h2>
   <p>On the new computer: install Plex, attach the media drives, then follow these steps in order.</p>
   <div class="step"><div><b>1. Check drive match</b><span>Finds each media drive by serial number and checks the library folders.</span></div><button type="button" class="act" id="mCheck">Check</button></div>
-  <div class="step"><div><b>2. Fix drive letters</b><span>Only if step 1 reports a changed letter. Needs "Run as administrator".</span></div><button type="button" class="act" id="mFix">Fix</button></div>
+  <div class="step"><div><b>2. Fix drive letters</b><span>Only if step 1 reports a changed letter. Needs "Run as administrator". Afterwards close Plex Backup and open it normally for step 3, or Plex starts as administrator too.</span></div><button type="button" class="act" id="mFix">Fix</button></div>
   <div class="step"><div><b>3. Restore</b><span>Restores settings and library, then starts Plex.</span></div><button type="button" class="act" id="mRestore">Restore</button></div>
   <div class="buttons"><button type="button" data-close>Close</button></div>
 </dialog>
@@ -201,6 +201,8 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
     if (s.incomplete) { text('lastS', 'Last backup did not finish. Run it again.'); cls('lastS', 'bad'); }
     if (s.schedule && s.schedule.otherExe) {
       text('nextV', 'Check schedule'); text('nextS', 'The weekly task runs ' + s.schedule.otherExe + ', not this copy. Schedule it again in Settings.');
+    } else if (s.schedule && s.schedule.outdated) {
+      text('nextV', 'Check schedule'); text('nextS', 'The weekly task was made with other settings (folder, day, time or options) or by an older version. Press "Schedule weekly backup" in Settings to update it.');
     } else if (s.schedule && s.schedule.next) {
       text('nextV', niceDate(s.schedule.next)); text('nextS', 'Weekly, ' + s.schedule.day + ' ' + s.schedule.time + '. Catches up if missed.');
     } else if (s.schedule) { text('nextV', 'Scheduled'); text('nextS', 'A weekly task exists.'); }

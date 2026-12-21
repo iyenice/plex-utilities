@@ -60,9 +60,37 @@ if ($t) {
   Start-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName
   for ($i = 0; $i -lt 60; $i++) { Start-Sleep 3; $i2 = Get-ScheduledTaskInfo -TaskPath $t.TaskPath -TaskName $t.TaskName; if ($i2.LastRunTime.Year -gt 2000 -and (Get-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName).State -ne 'Running') { break } }
   Check 'Windows ran the weekly backup' ((Get-Item "$dest\backup-manifest.json").LastWriteTime -gt $before -and $i2.LastTaskResult -eq 0) "result $($i2.LastTaskResult)"
+  Start-Sleep 20 # the task is over: Plex must not have ended with it
+  Check 'Plex still runs after the weekly task' ((Identity) -eq $id)
+  $pr = @(Get-Process 'Plex Media Server' -ErrorAction SilentlyContinue)[0].PriorityClass
+  Check 'Plex runs at normal priority after the weekly task' ($pr -eq 'Normal') "priority $pr"
 }
 & $pb unschedule; Check 'unschedule' (-not (Get-ScheduledTask | Where-Object { $_.Actions.Execute -match 'PlexBackup' }))
 '--- check'; & $pb check -dest $dest; Check 'check, nothing changed' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
+
+'--- folder names that need care'
+& $pb backup -dest 'C:\Plex [Bak]' | Select-Object -Last 2; Check 'backup to a folder with [ ]' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
+& $pb restore -dest 'C:\Plex [Bak]' -yes | Select-Object -Last 3; Check 'restore from a folder with [ ]' ($LASTEXITCODE -eq 0 -and (Identity) -eq $id) "exit $LASTEXITCODE"
+& $pb schedule -dest 'M:\' -day 7 -time 04:00 | Out-Null
+$ta = (Get-ScheduledTask | Where-Object { $_.Actions.Execute -match 'PlexBackup' }).Actions.Arguments
+Check 'weekly task to a whole drive is quoted properly' ($ta -match '-dest "M:\\\\" -keep') $ta
+& $pb unschedule | Out-Null
+
+'--- a folder moved to another disk with a junction'
+New-Item -ItemType Directory 'M:\Moved' -Force | Out-Null; $jn = Join-Path $data 'LinkedTest'
+New-Item -ItemType Junction -Path $jn -Target 'M:\Moved' | Out-Null
+$o = & $pb backup -dest $dest | Out-String; $m = Get-Content "$dest\backup-manifest.json" -Raw | ConvertFrom-Json
+Check 'junction is reported, not called complete' ($LASTEXITCODE -eq 0 -and $o -match 'NOT COMPLETE' -and -not $m.Verified -and @($m.NotIncluded) -contains 'LinkedTest') $o
+[IO.Directory]::Delete($jn)
+
+'--- another Plex server must not replace this backup'
+StopPlex; $was = (Get-ItemProperty $key).ProcessedMachineIdentifier; $regs = @(Get-ChildItem "$dest\Registry").Count
+Check 'Plex has a server id in the registry' ([bool]$was)
+Set-ItemProperty $key ProcessedMachineIdentifier 'ffffffffffffffffffffffffffffffffffffffff'
+$o = & $pb backup -dest $dest -norestart | Out-String
+Check 'other server refused' ($LASTEXITCODE -ne 0 -and $o -match 'another Plex server' -and @(Get-ChildItem "$dest\Registry").Count -eq $regs) $o
+Set-ItemProperty $key ProcessedMachineIdentifier $was
+& $pb backup -dest $dest | Select-Object -Last 1; Check 'own server accepted again' ($LASTEXITCODE -eq 0)
 
 '--- the media drive comes back as X: (moved to a new PC)'
 StopPlex; Get-Partition -DriveLetter M | Set-Partition -NewDriveLetter X; Start-Sleep 3

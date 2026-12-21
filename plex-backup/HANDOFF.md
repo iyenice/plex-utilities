@@ -25,8 +25,8 @@ For migration it checks that each media drive (found by serial number) has the s
 | Backup engine | Done. Covered by end-to-end tests with simulated Windows tools. |
 | Window (design A, black and orange) | Done. Clicked through in a headless browser on Linux. |
 | Folder picker, settings, weekly schedule | Done. |
-| Self-test | Done. Not yet run on Windows. |
-| **Real Windows run** | **Not confirmed.** Released as 1.0.0 at Ilker's call before a confirmed run on Windows. First thing to check if anything misbehaves. |
+| Self-test | Done. Runs on Windows Server in GitHub Actions. |
+| **Real Windows run** | Windows Server with a small real Plex, on every push (`test/windows.ps1`). Not yet on a Windows 10/11 PC with a large library. Audit fixes of 22 Dec 2026: see `../AUDIT.md`. |
 
 **Open issue (unconfirmed):** when Ilker started an early build on ilker-p15, something asked for a "Claude sign-in". He did not send a screenshot. Likely cause: the window starts Edge with a fresh profile, and a browser extension opened its own welcome/sign-in tab. 1.0.0 starts Edge with `--disable-extensions --disable-sync --disable-default-apps`. **Confirm on the PC before calling it fixed.**
 

@@ -361,6 +361,15 @@ func TestDriveFixGuards(t *testing.T) {
 	if n, _ := checkDrives(dir, true); n == 0 {
 		t.Fatal("an unverified letter change was reported as fixed")
 	}
+	// ... or a different drive answers at that letter afterwards
+	dir, e = setup(t, base(), false, []Drive{dC, mv(dE, "G:"), dF})
+	changeLetterFn = func(cur, want string) error {
+		e.now = append(e.now, Drive{Letter: want, Serial: "9999-9999", Type: "Local"})
+		return nil
+	}
+	if n, _ := checkDrives(dir, true); n == 0 {
+		t.Fatal("another drive at the wanted letter was reported as fixed")
+	}
 	_ = e
 }
 
@@ -384,7 +393,7 @@ func TestWindowSecurity(t *testing.T) {
 
 func TestScheduleOtherExeDetected(t *testing.T) {
 	x := buildTaskXML(`D:\Old\PlexBackup.exe`, "backup", "Sunday", "04:00", fakeNow)
-	if _, _, exe, ok := parseTask(x); !ok || exe != `D:\Old\PlexBackup.exe` {
+	if _, _, exe, _, ok := parseTask(x); !ok || exe != `D:\Old\PlexBackup.exe` {
 		t.Fatalf("%q %v", exe, ok)
 	}
 }

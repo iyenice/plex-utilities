@@ -20,7 +20,7 @@ func guiSetup(t *testing.T) (*guiServer, *httptest.Server, string) {
 	dest := filepath.Join(dir, "PlexBackup")
 	os.MkdirAll(filepath.Join(dest, "Versions"), 0755)
 	g := newGUIServer(filepath.Join(dir, "PlexBackup.json"))
-	g.schedFn = func() *Schedule { return &Schedule{Day: "Sunday", Time: "04:00", Next: "2026-12-13 04:00"} }
+	g.schedFn = func(options) *Schedule { return &Schedule{Day: "Sunday", Time: "04:00", Next: "2026-12-13 04:00"} }
 	saveSettings(g.setPath, Settings{Dest: dest})
 	srv := httptest.NewServer(g.handler())
 	t.Cleanup(srv.Close)
