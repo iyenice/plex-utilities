@@ -4,7 +4,8 @@ All the browser tools in one page, with one Plex sign-in: **File Paths** (Movie 
 
 Download `Plex Tools.html` and open it in a browser straight from disk. Read-only: nothing on your server changes.
 
-- A tool reads Plex the first time you open its tab, then stays loaded. **Rescan** refreshes the open tool only.
+- Your libraries are read from Plex once and shared by all the tools, even if you open another tab while the first is still reading. Movies are read when a tool first needs them; TV when File Paths or Missing Seasons does.
+- **Rescan** reads your libraries again and refreshes every tool: the open one now, the others when you open their tab.
 - "Keep me signed in on this computer" keeps the Plex sign-in in the browser's local storage; Sign out removes it. Browsers share that storage between all pages opened from disk, so don't open HTML files from unknown sources in the same browser.
 - Films, series and shows you ignored in the separate pages, in the same browser, stay ignored here.
 

@@ -13,10 +13,18 @@ function swap(s, re, to, file) {
   if (n !== 1) throw new Error(`${file}: expected 1 match for ${re}, found ${n}`);
   return s.replace(re, () => to);
 }
-// Browsers block the clipboard inside an embedded page opened from disk: ask the shell to copy.
-const COPY = `const copyWait = new Map();
-const shellCopy = text => new Promise((ok, no) => { const id = Math.random(); copyWait.set(id, r => r ? ok() : no(new Error('copy failed'))); parent.postMessage({plexTools: 'copy', id, text}, '*'); });
-addEventListener('message', e => { if (e.source === parent && e.data && e.data.plexTools === 'copied') { const f = copyWait.get(e.data.id); copyWait.delete(e.data.id); if (f) f(e.data.ok); } });
+// What the tools ask the shell for: the shared read of the Plex server, and copying
+// (browsers block the clipboard inside an embedded page opened from disk).
+const ASK = `const SHARED = /\\/api\\/v2\\/resources$|\\/identity$|\\/library\\/sections(\\/[^/]+\\/all)?$/, asked = new Map();
+const ask = (what, data) => new Promise((ok, no) => { const id = Math.random(); asked.set(id, [ok, no]); parent.postMessage({...data, plexTools: what, id}, '*'); });
+addEventListener('message', e => {
+  if (e.source !== parent || !e.data) return;
+  if (e.data.plexTools === 'rescan') { scanning = false; scan(); }   // drops a scan that is still running
+  const a = asked.get(e.data.id);
+  if (e.data.plexTools !== 'answer' || !a) return;
+  asked.delete(e.data.id);
+  if (e.data.err) a[1](Object.assign(new Error(e.data.err.message), {name: e.data.err.name, status: e.data.err.status})); else a[0](e.data.value);
+});
 `;
 const apps = APPS.map(({key, name, file, hook}) => {
   let s = readFileSync(new URL(encodeURI(file), root), 'utf8');
@@ -26,9 +34,10 @@ const apps = APPS.map(({key, name, file, hook}) => {
   sw(/^let clientId = .*$/m, 'let clientId = window.__SHELL.clientId;');                      // one sign-in for all
   sw(/^let token = .*$/m, "let token = window.__SHELL.token, user = '';");
   sw(/^function signedOut\(msg\) \{[\s\S]*?^\}$/m, "function signedOut(msg) { scanRun++; scanning = false; parent.postMessage({plexTools: 'signedOut', msg: msg || ''}, '*'); }");
-  sw(/navigator\.clipboard\.writeText\(/, 'shellCopy(');
-  sw(/^if \(token\) start\(\); else view\('vSignedOut'\);$/m,
-    COPY + "addEventListener('message', e => { if (e.source === parent && e.data === 'plexTools.rescan') scan(); });\nstart();");
+  sw(/^async function plex\(url, params, opt = \{\}\) \{$/m,
+    "async function plex(url, params, opt = {}) {\n  if (SHARED.test(url)) return ask('read', {url, params, timeout: opt.timeout});");
+  sw(/navigator\.clipboard\.writeText\(([^;]*)\);/, s.match(/navigator\.clipboard\.writeText\((.*?)\);/)[0].replace(/^navigator\.clipboard\.writeText\((.*)\);$/, "ask('copy', {text: $1});"));
+  sw(/^if \(token\) start\(\); else view\('vSignedOut'\);$/m, ASK + 'start();');
   return {key, name, html: s};
 });
 const shell = readFileSync(new URL('shell.html', import.meta.url), 'utf8');

@@ -469,7 +469,9 @@ async function recommend(have, alive) {
     if (!c.title || c.year < 1980 || (c.dur && c.dur < 40)) continue;
     const myDirs = [...c.dirs.keys()].filter(d => dirN.has(d));
     const fit = Math.max(0, ...[...c.genres.keys()].map(share));
-    const topG = [...c.genres.keys()].sort((a, b) => share(b) - share(a))[0];
+    // Wikidata returns genres in any order: put the ones you collect most first, so the list is the same every time
+    c.genres = new Map([...c.genres].sort((a, b) => share(b[0]) - share(a[0]) || a[1].localeCompare(b[1])));
+    const topG = [...c.genres.keys()][0];
     c.dirHits = myDirs.map(d => ({name: c.dirs.get(d) || 'this director', n: dirN.get(d)}));
     c.fitGenre = topG && share(topG) >= 0.1 ? c.genres.get(topG) : '';
     c.score = (c.meta || 60) + Math.min(40, fit * 80) + Math.min(30, myDirs.reduce((t, d) => t + dirN.get(d) * 6, 0)) + (c.oscar === 'won' ? 12 : c.oscar ? 6 : 0);
@@ -556,7 +558,7 @@ function shown() {
   const q = norm($('q').value), from = +$('from').value, g = $('genre').value, min = +$('min').value, f = F();
   const keepScore = p => filter === 'osc' || filter === 'dir' || filter === 'seen' || filter === 'no' || (p.meta || 0) >= min || (!p.meta && min <= 70 && p.oscar);
   return picks.filter(p => f.fn(p) && p.year >= from && (!g || p.genres.has(g)) && keepScore(p)
-    && (!q || norm(p.title).includes(q) || [...p.dirs.values()].some(d => norm(d).includes(q)) || [...p.genres.values()].some(x => norm(x).includes(q)))).sort(f.sort);
+    && (!q || norm(p.title).includes(q) || [...p.dirs.values()].some(d => norm(d).includes(q)) || [...p.genres.values()].some(x => norm(x).includes(q)))).sort((a, b) => f.sort(a, b) || a.title.localeCompare(b.title) || a.year - b.year);
 }
 function card(p) {
   const why = [
@@ -564,7 +566,7 @@ function card(p) {
     p.oscar ? `<span class="w-osc">Best Picture ${p.oscar === 'won' ? 'winner' : 'nominee'}</span>` : '',
     p.fitGenre ? `<span class="w-gen">You collect ${esc(p.fitGenre)}</span>` : '',
   ].join('');
-  const dirs = [...p.dirs.values()].filter(Boolean).slice(0, 2).join(', ');
+  const dirs = [...p.dirs.values()].filter(Boolean).sort().slice(0, 2).join(', ');
   const gen = [...p.genres.values()].slice(0, 3).join(', ');
   const m = marked(p), name = p.title + ' (' + p.year + ')';
   const btns = m ? `<button class="ign" data-undo="${esc(p.id)}">Undo</button>` :

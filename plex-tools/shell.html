@@ -94,7 +94,7 @@ if (!clientId) {
   local.set('clientId', clientId);
 }
 let token = tab.get('token') || local.get('token'), loginRun = 0, cur = '';
-const frames = new Map();
+const frames = new Map(), stale = new Set();   // stale: tools still showing data from before a Rescan
 
 async function plex(path, params, opt) {
   const q = new URLSearchParams({'X-Plex-Product': PRODUCT, 'X-Plex-Version': '1.0', 'X-Plex-Client-Identifier': clientId,
@@ -135,7 +135,7 @@ async function login() {
 function signedOut(msg) {
   loginRun++; token = null; cur = '';
   tab.del('token'); local.del('token');
-  frames.forEach(f => f.remove()); frames.clear();
+  frames.forEach(f => f.remove()); frames.clear(); stale.clear(); cache = new Map();
   $('who').hidden = $('nav').hidden = true;
   $('err').hidden = !msg; $('err').textContent = msg || '';
   view('vOut');
@@ -147,6 +147,64 @@ async function start() {
   try { const u = await plex('/api/v2/user', {'X-Plex-Token': mine}); if (mine === token) $('user').textContent = u.title || u.username || ''; }
   catch (e) { if (e.status === 401 && mine === token) signedOut('Plex no longer accepts the saved sign-in. Please sign in again.'); }
 }
+// ---- one shared read of the Plex server -----------------------------------
+// The tools ask here for server addresses and library lists. Each is read from Plex
+// once, then answered from memory; a tool opened mid-read joins the read in progress.
+// Every item is fetched with all the fields any of the tools needs. Rescan clears it.
+let cache = new Map();
+async function get(url, params, timeout) {
+  const q = new URLSearchParams({'X-Plex-Product': PRODUCT, 'X-Plex-Version': '1.0', 'X-Plex-Client-Identifier': clientId,
+    'X-Plex-Platform': 'Web', 'X-Plex-Device-Name': PRODUCT, ...params});
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout || 40000);
+  try {
+    const r = await fetch(url + '?' + q, {headers: {Accept: 'application/json'}, cache: 'no-store', signal: ctl.signal});
+    if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status + ' from ' + new URL(url).host), {status: r.status});
+    return url.endsWith('/identity') ? null : await r.json();
+  } finally { clearTimeout(timer); }
+}
+function once(key, make) {   // a failed read is forgotten, so "Try again" really tries again
+  const c = cache;
+  if (!c.has(key)) { const p = make(); c.set(key, p); p.catch(() => { if (c.get(key) === p) c.delete(key); }); }
+  return c.get(key);
+}
+const PAGE = 500;
+function readList(url, auth, type) {
+  const l = {items: [], total: null, done: false, waiting: []};
+  const wake = () => { l.waiting.splice(0).forEach(f => f()); };
+  l.end = (async () => {
+    for (;;) {
+      const c = (await get(url, {...auth, type, includeGuids: 1, 'X-Plex-Container-Start': l.items.length, 'X-Plex-Container-Size': PAGE,
+        excludeElements: 'Role,Director,Writer,Genre,Country,Collection,Similar,Label,Producer', excludeFields: 'summary,tagline,thumb,art'}, 120000)).MediaContainer || {};
+      const part = c.Metadata || [];
+      for (const it of part) l.items.push(it);
+      if (c.totalSize !== undefined && !isNaN(+c.totalSize)) l.total = +c.totalSize;
+      if (!part.length || (l.total !== null ? l.items.length >= l.total : part.length < PAGE)) break;
+      wake();
+    }
+    l.done = true;
+  })();
+  l.end.then(wake, e => { l.err = e; wake(); });
+  return l;
+}
+async function read({url, params, timeout}) {
+  const path = url.split('?')[0], auth = {'X-Plex-Token': params['X-Plex-Token']}, key = path + '|' + auth['X-Plex-Token'];
+  if (!/\/all$/.test(path)) return once(key, () => get(path, params, timeout));
+  const start = +params['X-Plex-Container-Start'] || 0, size = +params['X-Plex-Container-Size'] || Infinity, k = key + '|' + params.type;
+  const c = cache;
+  let l = c.get(k);
+  if (!l) { l = readList(path, auth, params.type); c.set(k, l); l.end.catch(() => { if (c.get(k) === l) c.delete(k); }); }
+  // without a total from Plex, wait for the end so the tools always get a true one
+  while (!l.done && !l.err && (l.total === null || l.items.length < start + size)) await new Promise(r => l.waiting.push(r));
+  if (l.err && l.items.length < start + size) throw l.err;
+  return {MediaContainer: {totalSize: l.done && l.total === null ? l.items.length : l.total, Metadata: l.items.slice(start, start + size)}};
+}
+function rescan() {   // fresh read for the open tool now, for the others when they are opened
+  cache = new Map();
+  frames.forEach((f, k) => stale.add(k));
+  freshen(cur);
+}
+function freshen(key) { if (stale.delete(key)) frames.get(key).contentWindow.postMessage({plexTools: 'rescan'}, '*'); }
+
 // A tool starts (and reads Plex) the first time its tab is opened, then stays loaded.
 function showTool(key) {
   const app = APPS.find(a => a.key === key);
@@ -161,6 +219,7 @@ function showTool(key) {
     frames.set(key, f); $('main').append(f);
   }
   frames.forEach((f, k) => { f.hidden = k !== key; });
+  freshen(key);
   view(key === 'backup' ? 'vBackup' : '');
   $('rescan').hidden = key === 'backup';
   for (const b of $('nav').children) { const on = b.dataset.k === key; b.setAttribute('aria-selected', on); if (on) b.scrollIntoView({block: 'nearest', inline: 'nearest'}); }
@@ -173,16 +232,16 @@ for (const a of [...APPS, {key: 'backup', name: 'Backup'}]) {
 addEventListener('message', async e => {
   if (!e.data || ![...frames.values()].some(f => f.contentWindow === e.source)) return;   // only from our own tools
   if (e.data.plexTools === 'signedOut') signedOut(String(e.data.msg || ''));
-  if (e.data.plexTools === 'copy') {   // browsers block the clipboard inside the tools' frames, so copy here
-    let ok = true;
-    try { await navigator.clipboard.writeText(String(e.data.text)); } catch (err) { ok = false; }
-    e.source.postMessage({plexTools: 'copied', id: e.data.id, ok}, '*');
-  }
+  const job = {read, copy: d => navigator.clipboard.writeText(String(d.text))}[e.data.plexTools];   // browsers block the clipboard inside the tools' frames
+  if (!job) return;
+  const re = {plexTools: 'answer', id: e.data.id};
+  try { re.value = await job(e.data); } catch (err) { re.err = {name: err.name, message: err.message, status: err.status}; }
+  if (e.source) e.source.postMessage(re, '*');
 });
 $('login').addEventListener('click', login);
 $('cancel').addEventListener('click', () => signedOut());
 $('logout').addEventListener('click', () => signedOut());
-$('rescan').addEventListener('click', () => { const f = frames.get(cur); if (f) f.contentWindow.postMessage('plexTools.rescan', '*'); });
+$('rescan').addEventListener('click', rescan);
 $('keep').checked = local.get('keep') !== '0';
 if (token) start(); else view('vOut');
 </script>
