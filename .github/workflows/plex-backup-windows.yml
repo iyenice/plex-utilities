@@ -31,7 +31,3 @@ jobs:
           choco install plexmediaserver -y --no-progress | Select-Object -Last 8
       - name: Real backup, damage, restore
         run: ./plex-backup/test/windows.ps1
-      - name: Logs
-        if: always()
-        run: |
-          Get-ChildItem C:\pb -Recurse -File -Include *.txt,*.log,*.json -ErrorAction SilentlyContinue | Select-Object -First 12 | ForEach-Object { "=== $($_.FullName)"; Get-Content $_.FullName -TotalCount 60 }

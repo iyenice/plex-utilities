@@ -18,12 +18,18 @@ Check 'Plex made its database' (Test-Path $db) $db
 "Plex $((Get-Item $pms).VersionInfo.ProductVersion), id $id"
 Get-ItemProperty $key | Out-String
 
+# a real library on the second drive, so drive letters can be tested
+$media = 'D:\Media\Movies'; New-Item -ItemType Directory "$media\Test Film (2000)" -Force | Out-Null; Set-Content "$media\Test Film (2000)\Test Film (2000).mkv" 'not a real film'
+'--- self-test with no library'; & $pb selftest; Check 'self-test, empty Plex' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
+try { $r = Invoke-WebRequest -Method Post -UseBasicParsing -TimeoutSec 60 ('http://127.0.0.1:32400/library/sections?name=Movies&type=movie&agent=tv.plex.agents.movie&scanner=Plex%20Movie&language=en-US&location=' + [uri]::EscapeDataString($media)) ; "library made: $($r.StatusCode)" } catch { "library: $_" }
+Start-Sleep 5
 '--- self-test'; & $pb selftest; Check 'self-test' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
 '--- backup while Plex runs'; & $pb backup -dest $dest; Check 'backup' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
 Get-ChildItem $dest | Format-Table Name, Length | Out-String
 $m = Get-Content "$dest\backup-manifest.json" -Raw | ConvertFrom-Json; $m | Out-String
 Check 'database verified by Plex''s own SQLite' ($m.Verified -eq $true) $m.Integrity
 Check 'Plex restarted by itself' ((Identity) -eq $id)
+$dm = Get-Content "$dest\DriveMap.json" -Raw | ConvertFrom-Json; Check 'library folder recorded' (@($dm.Libraries | Where-Object Path -eq $media).Count -eq 1) (Get-Content "$dest\DriveMap.json" -Raw)
 
 '--- damage: Preferences, database and registry'
 StopPlex
@@ -51,7 +57,26 @@ if ($t) {
   Check 'Windows ran the weekly backup' ((Get-Item "$dest\backup-manifest.json").LastWriteTime -gt $before -and $i2.LastTaskResult -eq 0) "result $($i2.LastTaskResult)"
 }
 & $pb unschedule; Check 'unschedule' (-not (Get-ScheduledTask | Where-Object { $_.Actions.Execute -match 'PlexBackup' }))
-'--- check'; & $pb check -dest $dest; "exit $LASTEXITCODE"
+'--- check'; & $pb check -dest $dest; Check 'check, nothing changed' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
+
+'--- the media drive comes back as X: (moved to a new PC)'
+StopPlex; Get-Partition -DriveLetter D | Set-Partition -NewDriveLetter X; Start-Sleep 3
+Check 'drive is now X:' ((Test-Path 'X:\Media\Movies') -and -not (Test-Path 'D:\Media'))
+$o = & $pb check -dest $dest | Out-String; $o; Check 'check notices it' ($o -match 'X:' -and $o -notmatch 'All drives and folders match') 
+$o = & $pb fix -dest $dest -yes | Out-String; $o; Check 'fix puts D: back' ((Test-Path $media) -and -not (Test-Path 'X:\Media')) "exit $LASTEXITCODE"
+& $pb check -dest $dest | Out-Null; Check 'check is happy again' ($LASTEXITCODE -eq 0)
+
+'--- a damaged database must never replace a good backup'
+$good = (Get-ChildItem "$dest\Versions").Name -join ','; $h = (Get-FileHash "$dest\Data\Plug-in Support\Databases\com.plexapp.plugins.library.db").Hash
+$b = [IO.File]::ReadAllBytes($db); for ($i = 4096; $i -lt [Math]::Min($b.Length, 200000); $i++) { $b[$i] = 0x5A }; Copy-Item $db "$env:TEMP\good.db"; [IO.File]::WriteAllBytes($db, $b)
+$o = & $pb backup -dest $dest -norestart | Out-String; $code = $LASTEXITCODE; $o
+Check 'damaged database refused' ($code -ne 0) "exit $code"
+Check 'good backup untouched' (((Get-ChildItem "$dest\Versions").Name -join ',') -eq $good -and (Get-FileHash "$dest\Data\Plug-in Support\Databases\com.plexapp.plugins.library.db").Hash -eq $h)
+$p = Start-Process $pb "backup -dest $dest -norestart -notify" -PassThru; $title = ''
+for ($i = 0; $i -lt 30 -and -not $title; $i++) { Start-Sleep 1; $p.Refresh(); $title = $p.MainWindowTitle }
+Check 'failed weekly backup shows an alert' ($title -match 'Plex Backup') "title '$title'"
+Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+Copy-Item "$env:TEMP\good.db" $db -Force; & $pb backup -dest $dest -norestart | Select-Object -Last 2; Check 'works again once repaired' ($LASTEXITCODE -eq 0)
 
 '--- the window'
 $ui = Start-Process $pb -PassThru; Start-Sleep 8

@@ -227,18 +227,23 @@ func findDrive(ds []Drive, letter string) *Drive {
 
 // ---------- library paths ----------
 
-func readLibraries(dataDir, plexExeHint string) []Library {
+// readLibraries returns the library folders. An error means they could not be
+// read; an empty list without one means Plex has no libraries yet.
+func readLibraries(dataDir, plexExeHint string) ([]Library, error) {
 	db := filepath.Join(dbDirOf(dataDir), dbBaseNames[0])
 	sqlite := findPlexFile(plexExeHint, "Plex SQLite.exe")
-	if sqlite == "" || !exists(db) {
-		return nil
+	if sqlite == "" {
+		return nil, fmt.Errorf("Plex SQLite.exe was not found")
+	}
+	if !exists(db) {
+		return nil, fmt.Errorf("%s was not found", db)
 	}
 	q := "SELECT ls.name || char(9) || sl.root_path FROM section_locations sl JOIN library_sections ls ON ls.id = sl.library_section_id;"
 	out, err := command(sqlite, "-readonly", db, q).Output()
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("Plex SQLite could not read the database: %v", err)
 	}
-	return parseLibraries(string(out))
+	return parseLibraries(string(out)), nil
 }
 
 func parseLibraries(out string) []Library {
@@ -1068,15 +1073,18 @@ func doBackup(o options) (summary string, err error) {
 
 	// 2) drive map
 	host, _ := os.Hostname()
+	libs, libErr := readLibraries(dataDir, plexExe)
 	m := DriveMap{
 		Created:      nowFn().Format("2006-01-02T15:04:05"),
 		ComputerName: host,
 		PlexVersion:  plexVersionFn(plexExe),
-		Libraries:    readLibraries(dataDir, plexExe),
+		Libraries:    libs,
 		Drives:       listDrivesFn(),
 	}
-	if len(m.Libraries) == 0 {
-		fmt.Println("WARNING: could not read library paths (Plex SQLite not found?). All drives were recorded.")
+	if libErr != nil {
+		fmt.Printf("WARNING: could not read library paths (%v). All drives were recorded.\n", libErr)
+	} else if len(libs) == 0 {
+		fmt.Println("Plex has no libraries yet. All drives were recorded.")
 	}
 	if m.PlexVersion != "" {
 		fmt.Println("Plex version :", m.PlexVersion)
@@ -1572,8 +1580,12 @@ func doSelfTest(o options) error {
 	// database
 	sqlite := findPlexFile(exe, "Plex SQLite.exe")
 	check("Plex SQLite found", sqlite != "", sqlite)
-	libs := readLibraries(dataDir, exe)
-	check("Library paths read from the database", len(libs) > 0, fmt.Sprintf("%d", len(libs)))
+	libs, lerr := readLibraries(dataDir, exe)
+	if lerr != nil {
+		check("Library paths read from the database", false, lerr.Error())
+	} else {
+		check("Library paths read from the database", true, fmt.Sprintf("%d", len(libs)))
+	}
 	for _, l := range libs {
 		check("  library folder reachable", existsFn(l.Path), l.Library+" -> "+l.Path)
 	}
