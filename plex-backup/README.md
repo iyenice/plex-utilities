@@ -3,10 +3,9 @@
 Portable backup and migration tool for Plex Media Server on Windows.
 One file (`PlexBackup.exe`), no installation, no dependencies.
 
-> 76 automated tests pass (full backup, restore and rollback
-> cycles with simulated Windows tools, fault injection, fuzzing, race detection) plus
-> browser click-throughs of the window. **It has not yet run on Windows or against a
-> real Plex Media Server.** See "Qualification status" below.
+> Tested on real Windows with a real, small Plex Media Server on every change
+> (`test/windows.ps1`, run by GitHub Actions). Not yet run on a Windows 10/11 PC
+> with a large library. See "Qualification status" below.
 
 ## Features
 
@@ -178,9 +177,10 @@ Shut down Plex on the old machine afterwards: two servers with the same identity
 | Area | Status |
 |---|---|
 | Backup, restore, rollback, retention, drive check logic | Tested with simulated `reg`, `robocopy`, `taskkill`, `schtasks` and Plex SQLite |
-| Windows API calls (registry, drives, processes, letters, version info) | UNVERIFIED on Windows |
-| Real Plex Media Server backup and restore | UNVERIFIED |
-| Task Scheduler, desktop alert, Edge window | UNVERIFIED on Windows |
+| Windows API calls (registry, drives, processes, letters, version info) | Tested on Windows Server (GitHub Actions) |
+| Real Plex Media Server: backup, wipe, restore with the same server identity | Tested with a small, new Plex install; not yet with a large library |
+| Drive-letter check and fix, damaged database | Tested on Windows Server with a virtual disk |
+| Task Scheduler run, desktop alert, Edge window | Tested on Windows Server; not yet on Windows 10/11 |
 | Earlier report of a Claude sign-in prompt next to the window | UNVERIFIED (not reproduced) |
 
 ## Performance

@@ -390,6 +390,7 @@ func TestE2ECorruptDatabaseNeverOverwritesGoodBackup(t *testing.T) {
 	}
 	f.plexStarted()
 	good := tree(filepath.Join(f.dest, "Data"))
+	goodMap, _ := os.ReadFile(filepath.Join(f.dest, "DriveMap.json"))
 
 	f.nextWeek()
 	write(t, filepath.Join(dbDirOf(f.dataDir), libDB), "GARBAGE")
@@ -406,6 +407,9 @@ func TestE2ECorruptDatabaseNeverOverwritesGoodBackup(t *testing.T) {
 	}
 	if strings.Join(tree(filepath.Join(f.dest, "Data")), "\n") != strings.Join(good, "\n") {
 		t.Fatal("the mirror changed although the database was corrupt")
+	}
+	if now, _ := os.ReadFile(filepath.Join(f.dest, "DriveMap.json")); len(goodMap) == 0 || string(now) != string(goodMap) {
+		t.Fatal("the drive map was replaced although the database was corrupt; its library folders are needed to repair drive letters")
 	}
 	goodV := listVersions(f.dest)
 	bad, _ := filepath.Glob(filepath.Join(f.dest, "Versions", "CORRUPT_PlexDB_*.zip"))

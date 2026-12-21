@@ -72,11 +72,11 @@ $o = & $pb fix -dest $dest -yes | Out-String; $o; Check 'fix puts M: back' ((Tes
 & $pb check -dest $dest | Out-Null; Check 'check is happy again' ($LASTEXITCODE -eq 0)
 
 '--- a damaged database must never replace a good backup'
-$good = (Get-ChildItem "$dest\Versions").Name -join ','; $h = (Get-FileHash "$dest\Data\Plug-in Support\Databases\com.plexapp.plugins.library.db").Hash
+$mapHash = (Get-FileHash "$dest\DriveMap.json").Hash; $good = (Get-ChildItem "$dest\Versions" -Filter 'PlexDB_*').Name -join ','; $h = (Get-FileHash "$dest\Data\Plug-in Support\Databases\com.plexapp.plugins.library.db").Hash
 $b = [IO.File]::ReadAllBytes($db); for ($i = 4096; $i -lt [Math]::Min($b.Length, 200000); $i++) { $b[$i] = 0x5A }; Copy-Item $db "$env:TEMP\good.db"; [IO.File]::WriteAllBytes($db, $b)
 $o = & $pb backup -dest $dest -norestart | Out-String; $code = $LASTEXITCODE; $o
 Check 'damaged database refused' ($code -ne 0) "exit $code"
-Check 'good backup untouched' (((Get-ChildItem "$dest\Versions").Name -join ',') -eq $good -and (Get-FileHash "$dest\Data\Plug-in Support\Databases\com.plexapp.plugins.library.db").Hash -eq $h)
+Check 'good backup untouched' ((Get-FileHash "$dest\DriveMap.json").Hash -eq $mapHash -and ((Get-ChildItem "$dest\Versions" -Filter 'PlexDB_*').Name -join ',') -eq $good -and (Get-FileHash "$dest\Data\Plug-in Support\Databases\com.plexapp.plugins.library.db").Hash -eq $h)
 $p = Start-Process $pb "backup -dest $dest -norestart -notify" -PassThru; $title = ''
 for ($i = 0; $i -lt 30 -and -not $title; $i++) { Start-Sleep 1; $p.Refresh(); $title = $p.MainWindowTitle }
 Check 'failed weekly backup shows an alert' ($title -match 'Plex Backup') "title '$title'"

@@ -141,5 +141,5 @@ Not changed on purpose: robocopy flags (`/MIR /XJ /R:1 /W:1 /MT:16`); no encrypt
 
 Testing: 76 Go tests (18 new safety regressions: foreign Data folder, overlap incl. symlink, registry/account refusal, manifest + verified history, Plex restart during copy, no rotation on failure, zip damage, tampered `.reg`, restore rollback on copy and import failure, verified-zip DB on restore, running-state preservation, stale lock, drive-fix guards, window Host/CSP/confirm, schedule exe check, restart-before-zip), 7 fuzz targets, race x2, 10 shuffled rounds, 600 MB round trip, browser click-through. Fake `reg` now writes UTF-16 with BOM and models delete/import like reg.exe.
 
-UNVERIFIED (needs Windows): every Windows API call incl. the new token/SID check and `processAlive`, Task Scheduler, alerts, Edge window, the Claude sign-in report, real Plex backup/restore, timings.
+Since 2026-12-22 `test/windows.ps1` tests most of this on real Windows with a real Plex (GitHub Actions). The rest of this line is the older list. UNVERIFIED (needs Windows): every Windows API call incl. the new token/SID check and `processAlive`, Task Scheduler, alerts, Edge window, the Claude sign-in report, real Plex backup/restore, timings.
 

@@ -1071,7 +1071,16 @@ func doBackup(o options) (summary string, err error) {
 	}
 	fmt.Println("Registry     :", regFile)
 
-	// 2) drive map
+	// 2) integrity first: a corrupt database must not touch the mirror, nor replace
+	// the drive map with one that has lost its library folders
+	fmt.Println("Checking database integrity...")
+	status := checkDatabases(findPlexFile(plexExe, "Plex SQLite.exe"), dbDirOf(dataDir))
+	if status == dbCorrupt {
+		_, _, err := versionStep(dbDirOf(dataDir), verDst, stamp, status)
+		return "", err
+	}
+
+	// 3) drive map
 	host, _ := os.Hostname()
 	libs, libErr := readLibraries(dataDir, plexExe)
 	m := DriveMap{
@@ -1082,7 +1091,10 @@ func doBackup(o options) (summary string, err error) {
 		Drives:       listDrivesFn(),
 	}
 	if libErr != nil {
-		fmt.Printf("WARNING: could not read library paths (%v). All drives were recorded.\n", libErr)
+		if old, err := loadMap(o.dest); err == nil { // keep what the last good backup knew
+			m.Libraries = old.Libraries
+		}
+		fmt.Printf("WARNING: could not read library paths (%v). Kept %d from the last backup; all drives were recorded.\n", libErr, len(m.Libraries))
 	} else if len(libs) == 0 {
 		fmt.Println("Plex has no libraries yet. All drives were recorded.")
 	}
@@ -1094,14 +1106,6 @@ func doBackup(o options) (summary string, err error) {
 		return "", err
 	}
 	fmt.Printf("Drive map    : %s (%d library paths, %d drives)\n", mapFile, len(m.Libraries), len(m.Drives))
-
-	// 3) integrity before anything is copied: a corrupt database never reaches the mirror
-	fmt.Println("Checking database integrity...")
-	status := checkDatabases(findPlexFile(plexExe, "Plex SQLite.exe"), dbDirOf(dataDir))
-	if status == dbCorrupt {
-		_, _, err := versionStep(dbDirOf(dataDir), verDst, stamp, status)
-		return "", err
-	}
 
 	// 4) data folder mirror. The flag marks the mirror as half-updated until the
 	// copy finishes; the database versions are not affected by the mirror.
