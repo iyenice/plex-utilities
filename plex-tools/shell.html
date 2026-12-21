@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plex Tools</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2317191d'/%3E%3Crect x='6' y='8' width='20' height='4' rx='1.5' fill='%23e8a317'/%3E%3Crect x='6' y='14' width='14' height='4' rx='1.5' fill='%23e8a317'/%3E%3Crect x='6' y='20' width='17' height='4' rx='1.5' fill='%23e8a317'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#131518;--panel:#1b1e23;--line:#2b3038;--text:#e9ebee;--dim:#98a0ac;--accent:#e8a317;--accent-ink:#1a1405;--bad:#ff8a70}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column;height:100vh;height:100dvh}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+[hidden]{display:none!important}
+header{border-bottom:1px solid var(--line);flex:none}
+.in{max-width:1100px;margin:0 auto;padding:0 22px}
+.top{display:flex;align-items:center;gap:12px;padding-top:12px;padding-bottom:10px}
+.mark{display:flex;flex-direction:column;gap:3px;width:22px}
+.mark i{display:block;height:4px;border-radius:2px;background:var(--accent)}
+h1{font-size:17px;font-weight:650;margin:0;white-space:nowrap}
+.who{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--dim);font-size:13.5px;min-width:0}
+.who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:7px 13px;font-size:13.5px;white-space:nowrap;min-height:36px;color:var(--text);text-decoration:none;display:inline-block}
+.btn:hover{border-color:#414855}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:650;padding:12px 22px;font-size:15.5px;border-radius:10px}
+nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{border:0;background:none;color:var(--dim);padding:10px 13px 11px;font-size:14.5px;white-space:nowrap;border-bottom:3px solid transparent;min-height:44px}
+nav button:hover{color:var(--text)}
+nav button[aria-selected=true]{color:var(--text);font-weight:650;border-bottom-color:var(--accent)}
+main{flex:1;min-height:0;position:relative}
+iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
+.scroll{height:100%;overflow:auto}
+.center{max-width:480px;margin:0 auto;padding:10vh 22px 40px;text-align:center}
+.center h2{font-size:25px;font-weight:650;margin:0 0 10px}
+.center p{color:var(--dim);margin:0 0 22px}
+.center .small{font-size:13px;margin:18px 0 0}
+.center .err{color:var(--bad);margin:16px 0 0}
+.link{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.bar{height:6px;border-radius:3px;background:#2c323b;overflow:hidden;margin:20px 0 10px}
+.bar b{display:block;height:100%;width:35%;background:var(--accent);animation:s 1.2s ease-in-out infinite}
+@keyframes s{0%{margin-left:-35%}100%{margin-left:100%}}
+@media (prefers-reduced-motion:reduce){.bar b{animation:none}}
+@media (max-width:480px){#user{display:none}.in{padding:0 14px}.top{gap:10px;padding:10px 14px}.btn{padding:7px 10px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="in top">
+    <div class="mark" aria-hidden="true"><i></i><i style="width:70%"></i><i style="width:85%"></i></div>
+    <h1>Plex Tools</h1>
+    <div class="who" id="who" hidden><span id="user"></span><button class="btn" id="rescan">Rescan</button><button class="btn" id="logout">Sign out</button></div>
+  </div>
+  <div class="in"><nav id="nav" role="tablist" aria-label="Tools" hidden></nav></div>
+</header>
+<main id="main">
+  <div class="scroll" id="vOut" hidden><div class="center">
+    <h2>All your Plex tools in one place</h2>
+    <p>Sign in once to see where every file is, which films and episodes you are missing, and what to watch next.</p>
+    <button class="btn primary" id="login">Sign in with Plex</button>
+    <p class="small"><label><input type="checkbox" id="keep" checked style="accent-color:var(--accent)"> Keep me signed in on this computer</label></p>
+    <p class="err" id="err" hidden></p>
+    <p class="small">Sign-in happens on plex.tv. This page never sees your password and changes nothing on your server.</p>
+  </div></div>
+  <div class="scroll" id="vLogin" hidden><div class="center">
+    <h2>Finish signing in</h2>
+    <p>A plex.tv tab has opened. Sign in there, then come back to this tab; it continues by itself.</p>
+    <div class="bar"><b></b></div>
+    <p class="small"><a class="link" id="reopen" target="_blank" rel="noopener" href="#">Open the sign-in page again</a> &nbsp;·&nbsp; <button class="link" id="cancel">Cancel</button></p>
+  </div></div>
+  <div class="scroll" id="vBackup" hidden><div class="center">
+    <h2>Plex Backup</h2>
+    <p>Backs up your Plex database, posters, settings and registry, and moves them to a new PC. It has to read Plex's files directly, so it is a separate Windows program that you run on the Plex computer.</p>
+    <a class="btn primary" href="https://github.com/iyenice/plex-utilities/releases/tag/plex-backup-v1.0.0" target="_blank" rel="noopener">Download Plex Backup</a>
+    <p class="small">Unzip it, run PlexBackup.exe, and use its self-test before the first real backup.</p>
+  </div></div>
+</main>
+<script type="application/json" id="apps">/*APPS*/</script>
+<script>
+const $ = id => document.getElementById(id);
+const T = window.__PT || {};                       // test hook: base URLs of a fake Plex
+const PLEXTV = T.plextv || 'https://plex.tv', PRODUCT = 'Plex Tools';
+const APPS = JSON.parse($('apps').textContent);    // the four pages, put here by build.mjs
+const box = s => ({
+  get(k) { try { return window[s].getItem('pt.' + k); } catch (e) { return null; } },
+  set(k, v) { try { window[s].setItem('pt.' + k, v); } catch (e) {} },
+  del(k) { try { window[s].removeItem('pt.' + k); } catch (e) {} },
+});
+const local = box('localStorage'), tab = box('sessionStorage');
+let clientId = local.get('clientId');
+if (!clientId) {
+  clientId = 'plex-tools-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  local.set('clientId', clientId);
+}
+let token = tab.get('token') || local.get('token'), loginRun = 0, cur = '';
+const frames = new Map();
+
+async function plex(path, params, opt) {
+  const q = new URLSearchParams({'X-Plex-Product': PRODUCT, 'X-Plex-Version': '1.0', 'X-Plex-Client-Identifier': clientId,
+    'X-Plex-Platform': 'Web', 'X-Plex-Device-Name': PRODUCT, ...params});
+  const r = await fetch(PLEXTV + path + '?' + q, {headers: {Accept: 'application/json'}, cache: 'no-store', ...opt});
+  if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), {status: r.status});
+  return r.json();
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function view(id) { for (const v of ['vOut', 'vLogin', 'vBackup']) $(v).hidden = v !== id; }
+
+async function login() {
+  const run = ++loginRun, win = window.open('', '_blank');
+  $('err').hidden = true;
+  let pin;
+  try { pin = await plex('/api/v2/pins', {}, {method: 'POST', body: new URLSearchParams({strong: 'true'})}); if (!pin.code) throw 0; }
+  catch (e) { if (win) win.close(); signedOut("Couldn't reach plex.tv. Check your connection and try again."); return; }
+  if (run !== loginRun) return;
+  const q = new URLSearchParams({clientID: clientId, code: pin.code, 'context[device][product]': PRODUCT});
+  const url = 'https://app.plex.tv/auth#?' + q.toString().replace(/\+/g, '%20');
+  $('reopen').href = url; if (win) win.location = url;
+  view('vLogin');
+  for (const until = Date.now() + 600000; Date.now() < until;) {
+    await sleep(2000);
+    if (run !== loginRun) return;
+    let got;
+    try { got = await plex('/api/v2/pins/' + pin.id, {code: pin.code}); } catch (e) { if (e.status === 404) break; continue; }
+    if (run !== loginRun) return;
+    if (got.authToken) {
+      token = got.authToken; tab.set('token', token);
+      local.set('keep', $('keep').checked ? '1' : '0');
+      if ($('keep').checked) local.set('token', token);
+      loginRun++; start(); return;
+    }
+  }
+  if (run === loginRun) signedOut("Sign-in wasn't finished in time. Try again.");
+}
+function signedOut(msg) {
+  loginRun++; token = null; cur = '';
+  tab.del('token'); local.del('token');
+  frames.forEach(f => f.remove()); frames.clear();
+  $('who').hidden = $('nav').hidden = true;
+  $('err').hidden = !msg; $('err').textContent = msg || '';
+  view('vOut');
+}
+async function start() {
+  $('who').hidden = $('nav').hidden = false; $('user').textContent = '';
+  showTool(local.get('tab') || APPS[0].key);
+  const mine = token;
+  try { const u = await plex('/api/v2/user', {'X-Plex-Token': mine}); if (mine === token) $('user').textContent = u.title || u.username || ''; }
+  catch (e) { if (e.status === 401 && mine === token) signedOut('Plex no longer accepts the saved sign-in. Please sign in again.'); }
+}
+// A tool starts (and reads Plex) the first time its tab is opened, then stays loaded.
+function showTool(key) {
+  const app = APPS.find(a => a.key === key);
+  if (!app && key !== 'backup') key = APPS[0].key;
+  cur = key; local.set('tab', key);
+  const a = APPS.find(x => x.key === key);
+  if (a && !frames.has(key)) {
+    const f = document.createElement('iframe');
+    f.title = a.name;
+    const shell = JSON.stringify({token, clientId, test: T}).replace(/</g, '\\u003c');
+    f.srcdoc = a.html.replace('<head>', () => '<head><script>window.__SHELL=' + shell + '</' + 'script>');
+    frames.set(key, f); $('main').append(f);
+  }
+  frames.forEach((f, k) => { f.hidden = k !== key; });
+  view(key === 'backup' ? 'vBackup' : '');
+  $('rescan').hidden = key === 'backup';
+  for (const b of $('nav').children) { const on = b.dataset.k === key; b.setAttribute('aria-selected', on); if (on) b.scrollIntoView({block: 'nearest', inline: 'nearest'}); }
+}
+for (const a of [...APPS, {key: 'backup', name: 'Backup'}]) {
+  const b = document.createElement('button');
+  b.textContent = a.name; b.dataset.k = a.key; b.setAttribute('role', 'tab');
+  b.addEventListener('click', () => showTool(a.key)); $('nav').append(b);
+}
+addEventListener('message', async e => {
+  if (!e.data || ![...frames.values()].some(f => f.contentWindow === e.source)) return;   // only from our own tools
+  if (e.data.plexTools === 'signedOut') signedOut(String(e.data.msg || ''));
+  if (e.data.plexTools === 'copy') {   // browsers block the clipboard inside the tools' frames, so copy here
+    let ok = true;
+    try { await navigator.clipboard.writeText(String(e.data.text)); } catch (err) { ok = false; }
+    e.source.postMessage({plexTools: 'copied', id: e.data.id, ok}, '*');
+  }
+});
+$('login').addEventListener('click', login);
+$('cancel').addEventListener('click', () => signedOut());
+$('logout').addEventListener('click', () => signedOut());
+$('rescan').addEventListener('click', () => { const f = frames.get(cur); if (f) f.contentWindow.postMessage('plexTools.rescan', '*'); });
+$('keep').checked = local.get('keep') !== '0';
+if (token) start(); else view('vOut');
+</script>
+</body>
+</html>

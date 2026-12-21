@@ -10,6 +10,7 @@ and stands on its own.
 | [Movie Paths](movie-paths/) | Signs in with Plex and lists every movie, series and music album with the full path of each file, flags anything you have more than once (e.g. 1080p on one disk, 4K on another), and groups files by disk. | Single HTML file, opened from disk | 1.0.0 |
 | [Missing Movies](missing-movies/) | Signs in with Plex and, for every film series you own part of (Alien, RoboCop, Bourne…), lists the films you don't have yet, using Wikidata. | Single HTML file, opened from disk | 1.0.0 |
 | [Movie Picks](movie-picks/) | Signs in with Plex and suggests well-reviewed films from 1980 on that you don't have, weighed by the directors and genres you collect, using Wikidata (Metacritic scores, Best Picture). | Single HTML file, opened from disk | 1.0.0 |
+| [Plex Tools](plex-tools/) | Movie Paths, Missing Movies, Missing Seasons and Movie Picks in one page with one sign-in. | Single HTML file, opened from disk | 1.0.0 |
 
 ## Downloads
 
