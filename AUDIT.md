@@ -95,7 +95,7 @@ REGRESSED: none found. STILL OPEN: none of the earlier confirmed defects.
 | Go tests, coverage | pass, 81.8% | pass (also with the race detector), 84.5% |
 | Faults planted in Plex Backup that no test noticed | 16 of 41 | 1 of 71 (one warning line on screen) |
 | Browser-tool tests | 14 | 25; all 9 planted faults noticed |
-| Go tests under load | failed 6 of 18 | failed 0 of 24 |
+| Go tests under load (including new ones) | failed 6 of 18 before the PB-12 fix | failed 0 of 24 |
 | Browser tests in GitHub Actions | none | `.github/workflows/web-tools.yml`, not run yet |
 | Windows test | 34 checks | 43 checks, the new ones not run yet |
 
