@@ -225,7 +225,8 @@ Plex, not on your everyday Plex.
 
 ## Release notes
 
-### Not released yet
+### 1.0.0, updated download (2026-12-22)
+The first 1.0.0 file was replaced on 22 December 2026; if yours is older, download it again.
 Fixes from the December 2026 audit (details in `../AUDIT.md`): another or empty Plex no
 longer replaces the backup; folders with `[ ]` in their name and whole drives (`E:\`)
 work; your own `Data` folder is safe next to a `Versions` folder; Plex keeps normal

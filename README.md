@@ -15,7 +15,8 @@ and stands on its own.
 ## Downloads
 
 Ready-to-use files are on the [Releases page](https://github.com/iyenice/plex-utilities/releases):
-`PlexBackup-1.0.0.zip` (Plex Backup) and `Missing.Seasons.html` (Missing Seasons).
+`PlexBackup-1.0.0.zip` (Plex Backup), `Plex.Tools.html` (Plex Tools, all browser tools in one)
+and `Missing.Seasons.html` (Missing Seasons on its own).
 
 ## Building Plex Backup
 
