@@ -161,7 +161,7 @@ with sync_playwright() as p:
         c.close()
 
         c, pg = opened(b, World(refuse=True), file)
-        pg.locator('#vSignedOut').wait_for(state='visible', timeout=30000)
+        pg.locator('#loginErr').wait_for(state='visible', timeout=30000)   # not #vSignedOut: on a slow computer that is still the first screen
         check(f'{name}: a refused sign-in is explained', 'sign in again' in pg.locator('body').inner_text().lower())
         c.close()
 
