@@ -55,7 +55,7 @@ func overlap(a, b string) bool {
 
 // isBackupFolder: the folder already holds a Plex Backup (any version).
 func isBackupFolder(dest string) bool {
-	for _, n := range []string{"DriveMap.json", "backup-history.log", manifestFile} {
+	for _, n := range []string{"DriveMap.json", "backup-history.log", manifestFile, incompleteFlag} {
 		if exists(filepath.Join(dest, n)) {
 			return true
 		}

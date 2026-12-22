@@ -23,10 +23,13 @@ const fakeRobocopy = `#!/usr/bin/env python3
 import sys, os, shutil
 a = sys.argv[1:]
 src, dst = a[0], a[1]
-assert '/MIR' in a, 'mirror flag missing'
+mirror = '/MIR' in a
+assert mirror or '/E' in a, 'neither mirror nor copy'
+open(os.environ['FAKE_STATE'] + '/copies', 'a').write(('mirror' if mirror else 'copy') + (' offline' if os.path.exists(os.environ['FAKE_STATE'] + '/killed') else ' online') + '\n')
 xd = []
 if '/XD' in a:
     xd = [os.path.normpath(p) for p in a[a.index('/XD') + 1:]]   # /XD is the last option
+xf = a[a.index('/XF') + 1:a.index('/XD') if '/XD' in a else None] if '/XF' in a else []
 def ex(p): return os.path.normpath(p) in xd
 if not os.path.isdir(src):
     print('ERROR: source missing'); sys.exit(16)
@@ -40,10 +43,11 @@ for root, dirs, files in os.walk(src):
     troot = os.path.normpath(os.path.join(dst, os.path.relpath(root, src)))
     os.makedirs(troot, exist_ok=True)
     for f in files:
+        if f in xf: continue
         s, t = os.path.join(root, f), os.path.join(troot, f)
         if not os.path.exists(t) or open(s, 'rb').read() != open(t, 'rb').read():
             shutil.copy2(s, t); copied += 1
-for root, dirs, files in os.walk(dst):
+for root, dirs, files in os.walk(dst) if mirror else ():
     dirs[:] = [d for d in dirs if not ex(os.path.join(root, d))]
     sroot = os.path.normpath(os.path.join(src, os.path.relpath(root, dst)))
     for f in files:
@@ -690,8 +694,8 @@ func TestE2EPlexThatWillNotStop(t *testing.T) {
 	if err := run("backup", f.opts()); err == nil || !strings.Contains(err.Error(), "did not close") {
 		t.Fatalf("%v", err)
 	}
-	if exists(filepath.Join(f.dest, "Data")) && len(tree(filepath.Join(f.dest, "Data"))) > 0 {
-		t.Fatal("nothing may be copied while Plex is still running")
+	if backupHasDatabase(filepath.Join(f.dest, "Data")) || strings.Contains(copies(f), "mirror") || len(listVersions(f.dest)) != 0 {
+		t.Fatal("the database may not be copied while Plex is still running")
 	}
 	if listVersions(f.dest) != nil || exists(filepath.Join(f.dest, lockFile)) || exists(filepath.Join(f.state, "plex-started")) {
 		t.Fatal("no version, no leftover lock, and no second Plex start")

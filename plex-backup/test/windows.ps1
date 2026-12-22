@@ -29,7 +29,8 @@ StopPlex; $sql = Join-Path (Split-Path $pms) 'Plex SQLite.exe'
 Check 'library added' ($LASTEXITCODE -eq 0)
 Start-Process $pms; Check 'Plex accepts the library' ((Identity) -eq $id)
 '--- self-test'; & $pb selftest; Check 'self-test' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
-'--- backup while Plex runs'; & $pb backup -dest $dest; Check 'backup' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
+'--- backup while Plex runs'; $o = & $pb backup -dest $dest | Out-String; $o; Check 'backup' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
+Check 'first backup copies the artwork before Plex stops' ($o.IndexOf('while Plex keeps running') -ge 0 -and $o.IndexOf('while Plex keeps running') -lt $o.IndexOf('Stopping Plex') -and (Test-Path "$dest\Logs\first-copy_*.log"))
 Get-ChildItem $dest | Format-Table Name, Length | Out-String
 $m = Get-Content "$dest\backup-manifest.json" -Raw | ConvertFrom-Json; $m | Out-String
 Check 'database verified by Plex''s own SQLite' ($m.Verified -eq $true) $m.Integrity
@@ -97,6 +98,17 @@ Check 'library from before the restore is back' ((Test-Path "$data\newer-than-ba
 Check 'same Plex server after the undo' ((Identity) -eq $id)
 Remove-Item "$data\newer-than-backup.txt"
 & $pb backup -dest $dest | Select-Object -Last 1; Check 'backups work again after the undo' ($LASTEXITCODE -eq 0)
+
+'--- a USB disk (exFAT), which rounds file times'
+"create vdisk file=C:\usb.vhdx maximum=4000 type=expandable`nattach vdisk`ncreate partition primary`nformat fs=exfat quick label=USB`nassign letter=Q" | Set-Content C:\dq.txt
+diskpart /s C:\dq.txt | Select-Object -Last 2; Start-Sleep 3
+$many = "$data\Metadata\Many"; New-Item -ItemType Directory $many -Force | Out-Null
+1..400 | ForEach-Object { [IO.File]::WriteAllText("$many\$_.txt", 'x') }
+& $pb backup -dest 'Q:\PlexBackup' | Select-Object -Last 1; Check 'backup to an exFAT disk' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
+function WouldCopy($opt) { $l = robocopy $many 'Q:\PlexBackup\Data\Metadata\Many' /MIR /XJ /L /NJH /NFL /NDL /NP $opt | Out-String; if ($l -match 'Files :\s+\d+\s+(\d+)') { [int]$Matches[1] } else { -1 } }
+$strict = WouldCopy '/R:1'; $fft = WouldCopy '/FFT'; "unchanged files that would be copied again: $strict before, $fft now"
+Check 'unchanged files are not copied again to an exFAT disk' ($fft -eq 0) "$fft of 400"
+Remove-Item $many -Recurse -Force
 
 '--- a folder moved to another disk with a junction'
 New-Item -ItemType Directory 'M:\Moved' -Force | Out-Null; $jn = Join-Path $data 'LinkedTest'

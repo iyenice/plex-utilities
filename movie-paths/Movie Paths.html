@@ -620,16 +620,21 @@ function fillDisks() {
   $('disk').value = disks.includes(keep) ? keep : '';
   $('disk').hidden = disks.length < 2;
 }
-function matches(m, q) {
-  return m.title.toLowerCase().includes(q) || m.files.some(f => f.path.toLowerCase().includes(q) || (f.ep && f.ep.title.toLowerCase().includes(q)));
-}
+// for search: no capitals or accents, so "istanbul" finds "İstanbul" and "kis" finds "Kış"
+const plain = s => String(s).toLowerCase().normalize('NFD').replace(/\p{M}+/gu, '').replace(/ı/g, 'i');
+// kept with the title or file, so that typing doesn't work through every name again
+const titleHas = (m, q) => (m.find ??= plain(m.title)).includes(q);
+const fileHas = (f, q) => (f.find ??= plain(f.path + '\n' + (f.ep ? f.ep.title : ''))).includes(q);
+const query = () => plain($('q').value.trim());
+const matches = (m, q) => titleHas(m, q) || m.files.some(f => fileHas(f, q));
+const collator = new Intl.Collator(undefined, {sensitivity: 'base'});
 function shown() {
-  const q = $('q').value.trim().toLowerCase(), disk = $('disk').value, sort = $('sort').value;
+  const q = query(), disk = $('disk').value, sort = $('sort').value;
   const fn = F().fn;
   const list = items().filter(m => (!fn || hits(m, fn).length)
     && (!disk || m.files.some(f => dk(f) === disk))
     && (!q || matches(m, q)));
-  const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, {sensitivity: 'base'}) || a.year - b.year;
+  const byTitle = (a, b) => collator.compare(a.title, b.title) || a.year - b.year;
   const firstDisk = m => (m.files[0] ? dk(m.files[0]) : '');
   const order = {
     title: byTitle,
@@ -657,18 +662,19 @@ const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const epLabel = f => [f.ep.code, f.ep.title].filter(Boolean).join(' · ');
 let cur = [], curMultiLib = false;
 function showCard(sh, i, multiLib, open) {
-  const q = $('q').value.trim().toLowerCase();
+  const q = query();
   const head = `<h3>${esc(sh.title)}${sh.year ? ` <small>${sh.year}</small>` : ''}${sh.dupEps.length ? `<span class="dup">${pl(sh.dupEps.length, K().sub)} more than once</span>` : ''}${sh.split ? `<span class="dup split" title="Some episodes have copies on different disks">${pl(sh.splitEps.length, K().sub)} on another disk too</span>` : ''}${sh.ident ? `<span class="dup same" title="Same size in bytes and same length: very likely the same file">${pl(sh.identEps.length, 'identical ' + K().sub)}</span>` : ''}</h3>
     <p class="sub">${[pl(sh.episodes.length, K().sub), sh.seasons && !(K().grp === 'disc' && sh.seasons < 2) ? pl(sh.seasons, K().grp) : '', pl(sh.fileN, 'file'), size(sh.size)].filter(Boolean).join(' · ')}</p>`;
   if (F().fn)
     return `<article class="movie">${head}${hits(sh, F().fn).map(ep => `<p class="ephead">${esc([ep.code, ep.title].filter(Boolean).join(' · '))}${splitBadge(ep)}${identBadge(ep)}</p>` + ep.files.map(f => fileRow(f, multiLib)).join('')).join('')}</article>`;
-  const hit = q && !sh.title.toLowerCase().includes(q);
+  const found = q && !titleHas(sh, q) ? sh.files.filter(f => fileHas(f, q)).length : 0;
+  const hit = found > 0 && found <= 30;   // more than that stays closed: drawing it all makes typing slow
   return `<article class="movie">${head}${sh.folders.map(g => folderRow(g, multiLib)).join('')}
-    <details class="eps" data-i="${i}"${open || hit ? ' open' : ''}><summary>${sh.files.length === 1 ? `Show the ${K().sub} file` : `All ${sh.files.length} ${K().sub} files`}</summary>${open || hit ? epRows(sh, multiLib) : ''}</details></article>`;
+    <details class="eps" data-i="${i}"${open || hit ? ' open' : ''}><summary>${found && !hit ? `${found} ${K().sub} files match` : sh.files.length === 1 ? `Show the ${K().sub} file` : `All ${sh.files.length} ${K().sub} files`}</summary>${open || hit ? epRows(sh, multiLib) : ''}</details></article>`;
 }
 function epRows(sh, multiLib) {
-  const q = $('q').value.trim().toLowerCase();
-  const fs = q && !sh.title.toLowerCase().includes(q) ? sh.files.filter(f => f.path.toLowerCase().includes(q) || f.ep.title.toLowerCase().includes(q)) : sh.files;
+  const q = query();
+  const fs = q && !titleHas(sh, q) ? sh.files.filter(f => fileHas(f, q)) : sh.files;
   return fs.map(f => fileRow(f, multiLib, epLabel(f))).join('');
 }
 const STEP = 300;   // drawing thousands of rows at once is slow, above all on a phone
@@ -711,7 +717,7 @@ function render(keep) {
     }
     const per = Math.max(50, Math.ceil(limit / groups.size));   // rows per disk
     $('list').innerHTML = [...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([d, rows]) => {
-      rows.sort((a, b) => a.label.localeCompare(b.label, undefined, {sensitivity: 'base'}));
+      rows.sort((a, b) => collator.compare(a.label, b.label));
       const n = rows.reduce((t, r) => t + r.n, 0), total = rows.reduce((t, r) => t + r.size, 0);
       return `<section class="disk"><h2>${esc(d)} <small>${shw ? `${nItems(new Set(rows.map(r => r.label)).size)} · ` : ''}${pl(n, 'file')} · ${esc(size(total))}</small></h2>${rows.slice(0, per).map(r => r.html(r.label)).join('')}${moreBtn(rows.length, per)}</section>`;
     }).join('') || none;

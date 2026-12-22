@@ -68,6 +68,35 @@ test('Movie Picks: owned, old and unreleased films are not suggested', async () 
     : q.includes('?fl ?fm ?dir') ? [['Q3', 'Two'], ['Q4', 'Yojimbo', '1961-04-25'], ['Q5', 'Future'], ['Q6', 'Good']].filter(([i]) => q.includes('wd:' + i + ' ') || q.includes('wd:' + i + '}') || q.includes('wd:' + i + '\n')).map(([i, t, d]) => ({ f: v('x/' + i), fl: v(t), ...(d && { d: v(d + 'T00:00:00Z') }) })) : []);
   assert.equal((await pk.recommend([{ imdb: 'tt22', title: 'Two', year: 2002 }], () => true)).picks.map(p => p.title).join(), 'Good');
 });
+test('search ignores capitals and accents, the Turkish ones too', () => {
+  for (const f of [TOOLS[0], TOOLS[3]]) {
+    const plain = vm.runInContext('plain', load(f));
+    for (const [title, typed] of [['İstanbul Kırmızısı', 'istanbul kirmizisi'], ['Kış Uykusu', 'kis'], ['Şahsiyet', 'sahsiyet'], ['ISPARTA', 'isparta'], ['Amélie', 'amelie'], ['千と千尋', '千尋']])
+      assert.ok(plain(title).includes(plain(typed)), f + ': ' + title);
+    assert.ok(!plain('Alien').includes(plain('aliens')));
+  }
+  assert.equal(mm.X.norm('Kış Uykusu'), 'kis uykusu');
+});
+test('Plex Tools reads long lists several pages at a time, complete and in order', async () => {
+  const src = readFileSync(file('plex-tools/shell.html'), 'utf8'), code = src.slice(src.indexOf('const PAGE ='), src.indexOf('async function read({'));
+  const run = async (n, { cap = 500, total = true, fail = -1 } = {}) => {
+    let open = 0, most = 0, calls = 0;
+    const get = async (u, p) => {
+      const at = p['X-Plex-Container-Start'];
+      calls++; most = Math.max(most, ++open); await new Promise(r => setTimeout(r, Math.random() * 8)); open--;
+      if (at === fail) throw new Error('boom');
+      return { MediaContainer: { ...(total && { totalSize: n }), Metadata: Array.from({ length: Math.max(0, Math.min(cap, p['X-Plex-Container-Size'], n - at)) }, (_, i) => at + i) } };
+    };
+    const l = new Function('get', code + ';return readList')(get)('u', {}, 1), err = await l.end.then(() => '', e => e.message);
+    assert.ok(l.items.every((x, i) => x === i), 'out of order');
+    return { n: l.items.length, most, calls, err };
+  };
+  assert.deepEqual(await run(10250), { n: 10250, most: 4, calls: 21, err: '' });
+  assert.deepEqual(await run(0), { n: 0, most: 1, calls: 1, err: '' });
+  assert.equal((await run(1700, { cap: 200 })).n, 1700);      // Plex sends smaller pages than asked for
+  assert.equal((await run(1800, { total: false })).n, 1800);  // Plex doesn't say how many there are
+  assert.deepEqual(await run(5000, { fail: 1000 }).then(r => [r.n, r.err]), [1000, 'boom']);
+});
 test('Plex Tools.html is up to date with the separate tools', () => {
   const before = readFileSync(file('plex-tools/Plex Tools.html'), 'utf8');
   execFileSync(process.execPath, [new URL('../plex-tools/build.mjs', import.meta.url).pathname]);

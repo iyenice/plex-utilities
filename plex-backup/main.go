@@ -188,7 +188,7 @@ func stopPlex() error {
 			command("taskkill", "/F", "/IM", n).Run() // fails if not running; harmless
 		}
 		if !waitStopped(15) {
-			return errors.New("Plex did not close, so nothing was copied. If Plex runs as a Windows service, stop the service and try again")
+			return errors.New("Plex did not close, so its database was not copied. If Plex runs as a Windows service, stop the service and try again")
 		}
 	}
 	for _, n := range plexProcNames[1:] { // helpers (transcoder, scanner) that outlived the server

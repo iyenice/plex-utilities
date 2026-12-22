@@ -165,6 +165,8 @@ button.chip:hover{filter:brightness(1.25)}
 
 <script>
 const $ = id => document.getElementById(id);
+// for search: no capitals or accents, so "istanbul" finds "İstanbul" and "kis" finds "Kış"
+const plain = s => String(s).toLowerCase().normalize('NFD').replace(/\p{M}+/gu, '').replace(/ı/g, 'i');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const T = window.__MS || {};
 const PLEXTV = T.plextv || 'https://plex.tv';
@@ -581,7 +583,7 @@ function render() {
   const tabs = [['missing', 'Missing'], ['complete', 'Complete'], ['unknown', "Couldn't check"], ['all', 'All'], ['ignored', 'Ignored']];
   $('seg').innerHTML = tabs.filter(t => (t[0] !== 'unknown' || counts.unknown) && (t[0] !== 'ignored' || counts.ignored)).map(([k, label]) =>
     `<button data-f="${k}" aria-pressed="${filter === k}">${label}<em>${k === 'all' ? active : counts[k]}</em></button>`).join('');
-  const q = $('q').value.trim().toLowerCase(), life = $('statusSel').value;
+  const q = plain($('q').value.trim()), life = $('statusSel').value;
   const multi = new Set(shows.map(s => s.server + '/' + s.library)).size > 1;
   const multiSrv = new Set(shows.map(s => s.server)).size > 1;
   const lifeTag = {ended: '<span class="tag">Ended</span>', airing: '<span class="tag airing">Airing</span>', unsure: '<span class="tag">Future undecided</span>'};
@@ -589,7 +591,7 @@ function render() {
   $('list').innerHTML = shows.map((s, i) => {
     const e = views[i];
     if (!(filter === 'all' ? e.status !== 'ignored' : e.status === filter)) return '';
-    if (q && !s.title.toLowerCase().includes(q)) return '';
+    if (q && !plain(s.title).includes(q)) return '';
     if (life && s.life !== life) return '';
     const gap = e.status === 'unknown' ? `<p class="gap ok">${esc(s.note || "Couldn't check")}</p>`
       : e.missing.length || e.epCount ? (e.missing.length ? `<p class="gap">Missing seasons: ${ranges(e.missing)}</p>` : '') + (e.epCount ? `<p class="gap eps">Missing episodes: ${epText(e, 8)}</p>` : '')

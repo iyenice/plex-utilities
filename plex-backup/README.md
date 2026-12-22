@@ -161,6 +161,7 @@ Shut down Plex on the old machine afterwards: two servers with the same identity
   another account or elevated is detected and refused, not supported.
 - A backup or restore cannot be cancelled once started. Closing the window does not
   stop it.
+- The first backup copies posters and other artwork while Plex runs, then stops it for the rest.
 - Plex is stopped while its files are copied; anything playing, recording or
   scanning is interrupted. Plex is asked to close first and forced after 10 seconds.
 - The mirror in `Data\` is a single copy that is updated in place. The database and
@@ -241,6 +242,9 @@ task still uses old settings. Weekly task: open the window once and save the sch
 The PC stays awake during a backup, and long backups are no longer ended after 12 hours.
 A restore that is cut off by a power cut can be undone. The window warns when the last
 good backup is more than 8 days old, or when the backup drive is not connected.
+During the first backup Plex keeps running while posters and other artwork are copied; it
+only stops for the rest. Weekly backups to USB disks (exFAT, FAT) and some NAS boxes copy
+only what changed, instead of everything.
 
 ### 1.0.0 (2026-12-15)
 First release.

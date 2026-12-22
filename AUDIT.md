@@ -42,6 +42,9 @@ P0 = certain data loss, P1 = data loss or no usable backup in a plausible case, 
 | PB-16 | P3 | `gui.go` `saveSettings` | A power cut while saving could empty the settings, so the backup folder fell back to the default | Written in place | Replaced in one step; new database versions are flushed to disk before old ones go | SIM, FAULT | Fixed |
 | PB-17 | P2 | `sys_windows.go` `keepAwake` | The PC could go to sleep during a night backup and leave Plex stopped | Nothing told Windows to stay awake | Kept awake during backup, restore and undo; the screen may turn off | SIM, FAULT | Fixed, WIN |
 | PB-18 | P2 | `buildTaskXML` | Windows ended a weekly backup after 12 hours, with Plex stopped | Time limit in the task | 72 hours | SIM, FAULT | Fixed |
+| PB-19 | P2 | `robocopyArgs` | On exFAT and FAT disks and some NAS boxes every weekly backup copied everything again, with Plex stopped | Those store rounded file times; the copy tool compared them exactly | Two seconds of tolerance (`/FFT`) | SIM, FAULT (option only), Microsoft's robocopy documentation | Fixed, Windows pending |
+| PB-20 | P2 | `doBackup`, `preCopyArgs` | Plex was stopped for the whole first copy, hours for a big library | Everything was copied after stopping Plex | All but the live databases is copied first, while Plex runs; the mirror afterwards sets differences right | SIM, FAULT | Fixed, Windows pending |
+| PB-21 | P3 | `damagedMark` | On FAT and exFAT the mark that makes a damaged copy be replaced could not be set (came with PB-06) | Date before 1980 | A date those disks can store | SIM (date only) | Fixed |
 | WEB-01 | P2 | `pickConnection`, all four tools | With a server shared with you, its access token could be sent to, and the wrong server read on, your own network | Any machine that answered was accepted | Machine must identify as that server; no token over plain http before that | SIM, FAULT | Fixed |
 | WEB-02 | P2 | Missing Movies, Movie Picks | Film with two IMDb IDs on Wikidata shown as missing or suggested although owned | Only one ID kept | All IDs count | SIM | Fixed |
 | WEB-03 | P2 | Missing Movies | Film without an IMDb ID on Wikidata always "missing" | Title match only if Plex had no ID | Title and year used when either side has none | SIM | Fixed |
@@ -49,6 +52,13 @@ P0 = certain data loss, P1 = data loss or no usable backup in a plausible case, 
 | WEB-05 | P3 | Movie Paths | Extended cuts called "mixed-up, split in Plex" | Length difference only | "Different cut" label | SIM, FAULT | Fixed |
 | WEB-06 | P3 | all | Three labels below the 4.5:1 contrast guideline | Faded text | Lighter colours | axe scan | Fixed |
 | WEB-07 | P3 | all four tools | Every server that was offline (a friend's, for example) added about 6 seconds to a read | Asked one after another | Asked all at once | SIM (four waits before, one after) | Fixed |
+| WEB-08 | P2 | File Paths, Missing Seasons | Search for "istanbul" did not find "İstanbul", "kis" not "Kış" | Browsers turn İ into two characters; accents were compared | Search ignores capitals and accents | SIM | Fixed |
+| WEB-09 | P3 | File Paths | A one-letter search in a big TV library froze the page for 1.3 to 1.5 s per letter (1,000 shows, 60,000 episodes) | Drew every matching episode, 130,000 elements | Shows with over 30 matches stay closed with a count; names are prepared once. 0.07 s | measured in Chrome | Fixed |
+| WEB-10 | P3 | Plex Tools | Big libraries were read one page after another | - | Four pages at a time: 60 pages of 0.2 s took 11.6 s, now 3.5 s | SIM, measured | Fixed |
+
+PB-19 to PB-21 and WEB-08 to WEB-10 come from a third pass on 22 December 2026, after commit
+`e523dd8`. One test changed on purpose: "nothing may be copied while Plex is running" is now
+"the database may not be copied while Plex is running" (PB-20).
 
 PB-13 to PB-18 and WEB-07 come from a second pass on 22 December 2026, after commit `e237b93`.
 At the same time: unused code and styles removed from three tools (29 screenshots before and after are identical apart from the clock), `main.go` split into eight files without changing a line.
@@ -106,11 +116,11 @@ Fixed on 22 December 2026, after the audit: R-01, R-03, R-04, R-07. The others a
 | | Before | After |
 |---|---|---|
 | Go tests, coverage | pass, 81.8% | pass (also with the race detector), 85.3% |
-| Faults planted in Plex Backup that no test noticed | 16 of 41 | 2 of 102 (a warning line on screen, and a speed-up that only shows on Windows) |
-| Browser-tool tests | 14 | 29; all 9 planted faults noticed |
+| Faults planted in Plex Backup that no test noticed | 16 of 41 | 2 of 112 (a warning line on screen, and a speed-up that only shows on Windows) |
+| Browser-tool tests | 14 | 31; all 9 planted faults noticed |
 | Go tests under load (including new ones) | failed 6 of 18 before the PB-12 fix | failed 0 of 24 |
 | Browser tests in GitHub Actions | none | `.github/workflows/web-tools.yml`; now also `test/browser.py`, 27 checks in a real Chrome, all pass |
-| Windows test | 34 checks | 51 checks, all pass |
+| Windows test | 34 checks | 51 checks, all pass; 3 more added after the release, not run yet |
 
 No test was weakened or removed. A few were edited because function parameters changed. Two were changed on purpose: one took an empty `Versions` folder for a backup (PB-15), one used 13 hours as "long ago" for a lock (now 72, PB-13).
 

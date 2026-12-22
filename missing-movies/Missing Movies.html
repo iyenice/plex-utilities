@@ -296,7 +296,7 @@ function imdbOf(it) {
   const m = /imdb:\/\/(tt\d+)/.exec(it.guid || '');
   return m ? m[1] : '';
 }
-const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/\p{M}+/gu, '')
+const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/\p{M}+/gu, '').replace(/ı/g, 'i')
   .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^(the|a|an) /, '');
 
 async function readMovies(alive) {

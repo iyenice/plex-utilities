@@ -18,7 +18,19 @@ import (
 // ---------- robocopy ----------
 
 func robocopyArgs(src, dst string, excludeDirs []string) []string {
-	args := []string{src, dst, "/MIR", "/XJ", "/R:1", "/W:1", "/MT:16", "/NFL", "/NDL", "/NP"}
+	args := []string{src, dst, "/MIR", "/XJ", "/FFT", "/R:1", "/W:1", "/MT:16", "/NFL", "/NDL", "/NP"}
+	return append(args, excludeArgs(src, dst, excludeDirs)...)
+}
+
+// preCopyArgs: everything but the live databases, for while Plex still runs. Nothing
+// is deleted, and files in use are skipped; the mirror afterwards sets all of it right.
+func preCopyArgs(src, dst string, excludeDirs []string) []string {
+	args := []string{src, dst, "/E", "/XJ", "/FFT", "/R:0", "/W:0", "/MT:16", "/NFL", "/NDL", "/NP", "/XF"}
+	args = append(args, dbFileNames()...)
+	return append(args, excludeArgs(src, dst, excludeDirs)...)
+}
+
+func excludeArgs(src, dst string, excludeDirs []string) (args []string) {
 	if len(excludeDirs) > 0 {
 		args = append(args, "/XD")
 		for _, d := range excludeDirs {
@@ -30,7 +42,15 @@ func robocopyArgs(src, dst string, excludeDirs []string) []string {
 }
 
 func robocopy(src, dst string, excludeDirs []string, logFile string) error {
-	cmd := command("robocopy", robocopyArgs(src, dst, excludeDirs)...)
+	return runRobocopy(robocopyArgs(src, dst, excludeDirs), logFile)
+}
+
+var preCopyFn = func(src, dst string, excludeDirs []string, logFile string) error { // replaced in tests
+	return runRobocopy(preCopyArgs(src, dst, excludeDirs), logFile)
+}
+
+func runRobocopy(args []string, logFile string) error {
+	cmd := command("robocopy", args...)
 	w := robocopyOut
 	if logFile != "" {
 		if f, err := os.Create(logFile); err == nil {
@@ -213,6 +233,9 @@ func flushFile(path string) {
 	}
 }
 
+// damagedMark dates a damaged copy so that the next backup replaces it.
+var damagedMark = time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC)
+
 func doBackup(o options) (summary string, err error) {
 	if unfinishedRestore(o.dest) {
 		return "", errUnfinished
@@ -262,6 +285,19 @@ func doBackup(o options) (summary string, err error) {
 	wasRunning, plexExe := runningPlexFn()
 	if plexExe == "" {
 		plexExe = findPlexFile("", "Plex Media Server.exe")
+	}
+	// The first copy can take hours, nearly all of it posters and other artwork. That
+	// part is copied while Plex still runs; Plex then only stops for the rest.
+	flag := filepath.Join(o.dest, incompleteFlag)
+	markIncomplete := func() {
+		os.WriteFile(flag, []byte("A backup started on "+stamp+" and did not finish.\r\nThe copy in the Data folder may be incomplete. Run a backup again; this file disappears when one completes.\r\n"), 0644)
+	}
+	if wasRunning && !backupHasDatabase(dataDst) {
+		fmt.Println("First backup: copying posters and other files while Plex keeps running (this can take a long time)...")
+		markIncomplete()
+		if err := preCopyFn(dataDir, dataDst, excludes(o), filepath.Join(logDst, "first-copy_"+stamp+".log")); err != nil {
+			fmt.Printf("Some files could not be copied while Plex runs (%v). They are copied next, with Plex stopped.\n", err)
+		}
 	}
 	restarted := false
 	restart := func() {
@@ -336,9 +372,8 @@ func doBackup(o options) (summary string, err error) {
 
 	// 4) data folder mirror. The flag marks the mirror as half-updated until the
 	// copy finishes; the database versions are not affected by the mirror.
-	fmt.Println("Copying files (the first run can take a long time)...")
-	flag := filepath.Join(o.dest, incompleteFlag)
-	os.WriteFile(flag, []byte("A backup started on "+stamp+" and did not finish.\r\nThe copy in the Data folder may be incomplete. Run a backup again; this file disappears when one completes.\r\n"), 0644)
+	fmt.Println("Copying files...")
+	markIncomplete()
 	if err := robocopy(dataDir, dataDst, excludes(o), filepath.Join(logDst, "backup_"+stamp+".log")); err != nil {
 		return "", fmt.Errorf("copying files failed (%v); the copy in Data may be incomplete, run the backup again", err)
 	}
@@ -357,7 +392,7 @@ func doBackup(o options) (summary string, err error) {
 	case dbCorrupt:
 		// same size and date as the original: without this, robocopy would never copy it again
 		for _, n := range dbFileNames() {
-			os.Chtimes(filepath.Join(dbDirOf(dataDst), n), time.Unix(0, 0), time.Unix(0, 0))
+			os.Chtimes(filepath.Join(dbDirOf(dataDst), n), damagedMark, damagedMark)
 		}
 		return "", errors.New("the copy of the database on the backup drive is damaged, although Plex's own database is fine. Check the backup drive. Older database versions were kept")
 	case dbUnknown:

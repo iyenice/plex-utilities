@@ -167,18 +167,26 @@ function once(key, make) {   // a failed read is forgotten, so "Try again" reall
   if (!c.has(key)) { const p = make(); c.set(key, p); p.catch(() => { if (c.get(key) === p) c.delete(key); }); }
   return c.get(key);
 }
-const PAGE = 500;
+const PAGE = 500, AT_ONCE = 4;
 function readList(url, auth, type) {
   const l = {items: [], total: null, done: false, waiting: []};
   const wake = () => { l.waiting.splice(0).forEach(f => f()); };
+  const page = async at => (await get(url, {...auth, type, includeGuids: 1, 'X-Plex-Container-Start': at, 'X-Plex-Container-Size': PAGE,
+    excludeElements: 'Role,Director,Writer,Genre,Country,Collection,Similar,Label,Producer', excludeFields: 'summary,tagline,thumb,art'}, 120000)).MediaContainer || {};
   l.end = (async () => {
+    let ahead = [], next = 0;   // once the size is known, a few pages are asked for at the same time
     for (;;) {
-      const c = (await get(url, {...auth, type, includeGuids: 1, 'X-Plex-Container-Start': l.items.length, 'X-Plex-Container-Size': PAGE,
-        excludeElements: 'Role,Director,Writer,Genre,Country,Collection,Similar,Label,Producer', excludeFields: 'summary,tagline,thumb,art'}, 120000)).MediaContainer || {};
-      const part = c.Metadata || [];
+      if (!ahead.length) next = l.items.length;
+      while (!ahead.length || (l.total !== null && next < l.total && ahead.length < AT_ONCE)) {
+        const p = page(next);
+        p.catch(() => {});      // reported when its turn comes
+        ahead.push(p); next += PAGE;
+      }
+      const c = await ahead.shift(), part = c.Metadata || [];
       for (const it of part) l.items.push(it);
       if (c.totalSize !== undefined && !isNaN(+c.totalSize)) l.total = +c.totalSize;
       if (!part.length || (l.total !== null ? l.items.length >= l.total : part.length < PAGE)) break;
+      if (part.length < PAGE) ahead = [];   // Plex sent less than asked: go on from what arrived
       wake();
     }
     l.done = true;
