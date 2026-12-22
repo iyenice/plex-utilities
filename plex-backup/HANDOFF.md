@@ -100,7 +100,7 @@ Ideas not started: cancel button for a running task, native Windows folder dialo
 
 ## 7. Where things are
 
-- **GitHub:** public repo https://github.com/iyenice/plex-utilities, branch `plex-utilities` (default), folder `plex-backup/`. Releases (15 Dec 2026): `plex-backup-v1.0.0` with `PlexBackup-1.0.0.zip` (exe SHA-256 `2758da9e…a4c767`) and `missing-seasons-v1.0.0` with `Missing.Seasons.html`, both on commit `4f3c403`. Older releases `plex-backup-v1.0.1` and `missing-seasons-v1.2.1` (commit `053340d`) still exist unless Ilker asked to remove them. The cloud session cannot create releases or push tags through the API, so releases are made in the github.com release form in the built-in browser on ilker-p15: files are pushed to a temporary `release-assets` branch, attached from there, and the branch is deleted afterwards.
+- **GitHub:** public repo https://github.com/iyenice/plex-utilities, branch `plex-utilities` (default), folder `plex-backup/`. Releases (files updated 22 Dec 2026, built from `33c6353`): `plex-backup-v1.0.0` with `PlexBackup-1.0.0.zip` (exe SHA-256 `2a007bef…e69376`), `missing-seasons-v1.0.0` with `Missing.Seasons.html` (both tags still on `4f3c403`), `plex-tools-v1.0.0` with `Plex.Tools.html`. The cloud session cannot create releases or push tags through the API, so releases are made in the github.com release form in the built-in browser on ilker-p15: files are pushed to a temporary `release-assets` branch, attached from there, and the branch is deleted afterwards.
 - Build the exe from source (section 4); built exes are not committed to the branch, only attached to releases.
 - Full feature list, backup layout, known limits and release notes: `plex-backup/README.md`.
 

@@ -34,7 +34,7 @@ one sign-in, read-only: it changes nothing on your server.
 
 **Start in 30 seconds**
 
-1. Open [plex-tools/Plex Tools.html](plex-tools/Plex%20Tools.html) and press the download button.
+1. Download `Plex.Tools.html` from the [Releases page](https://github.com/iyenice/plex-utilities/releases/tag/plex-tools-v1.0.0).
 2. Open it from your disk with Chrome or Edge.
 3. Press **Sign in with Plex**.
 
