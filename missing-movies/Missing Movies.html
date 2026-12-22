@@ -380,10 +380,11 @@ const qid = u => String(u).replace(/^.*\//, '');
 
 async function lookupSeries(ids, alive) {
   const series = new Set();
-  for (let i = 0; i < ids.length; i += 300) {
+  for (let i = 0; i < ids.length; i += 600) {   // two questions at a time; Wikidata allows five
     if (!alive()) return null;
-    $('phase').textContent = `Looking up film series on Wikidata… ${Math.min(i + 300, ids.length)} of ${ids.length} movies`;
-    for (const b of await sparql(qSeries(ids.slice(i, i + 300)))) series.add(qid(b.series.value));
+    $('phase').textContent = `Looking up film series on Wikidata… ${Math.min(i + 600, ids.length)} of ${ids.length} movies`;
+    const parts = [ids.slice(i, i + 300), ids.slice(i + 300, i + 600)].filter(x => x.length);
+    for (const b of (await Promise.all(parts.map(x => sparql(qSeries(x))))).flat()) series.add(qid(b.series.value));
   }
   const all = [...series], size = new Map();
   for (let i = 0; i < all.length; i += 200) {
@@ -418,10 +419,11 @@ function buildSeries(rows, have) {
     if (!f) { f = {id: qid(b.film.value), title: '', imdb: '', imdbs: [], date: '', ord: null, notFilm: false, types: new Set(), dur: 0}; s.films.set(b.film.value, f); }
     if (b.fl) f.title = b.fl.value; else if (b.fm && !f.title) f.title = b.fm.value;
     if (b.type) { f.types.add(qid(b.type.value)); if (NOT_FILM.has(qid(b.type.value))) f.notFilm = true; }
-    const dur = b.dur ? parseFloat(b.dur.value) : NaN;
+    let dur = b.dur ? parseFloat(b.dur.value) : NaN;
+    if (dur > 1000) dur /= 60;   // some lengths are stored in seconds
     if (dur > 0 && (!f.dur || dur < f.dur)) f.dur = dur;
     if (b.im && /^tt\d+$/.test(b.im.value) && !f.imdbs.includes(b.im.value)) { f.imdbs.push(b.im.value); f.imdb = f.imdb || b.im.value; }
-    if (b.d && (!f.date || b.d.value < f.date)) f.date = b.d.value;
+    if (b.d && /^\d{4}-/.test(b.d.value) && (!f.date || b.d.value < f.date)) f.date = b.d.value;
     const o = b.o ? parseFloat(b.o.value) : NaN;
     if (!isNaN(o) && (f.ord === null || o < f.ord)) f.ord = o;
   }

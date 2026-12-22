@@ -340,7 +340,12 @@ async function ownedEpisodes(at, auth) {
 }
 
 function compare(show, all, episodes, today) {
-  const state = new Map(), seasonOf = new Map();
+  const state = new Map(), seasonOf = new Map(), isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d);
+  const dates = new Map();   // season -> when its first episode came or comes out
+  for (const ep of episodes || []) {
+    const n = num(ep.parentIndex), d = String(ep.originallyAvailableAt || '').slice(0, 10);
+    if (n !== null && isDate(d) && !(dates.get(n) <= d)) dates.set(n, d);
+  }
   for (const it of all) {
     const n = num(it.index);
     if (it.ratingKey && n !== null) seasonOf.set(String(it.ratingKey), n);
@@ -348,6 +353,7 @@ function compare(show, all, episodes, today) {
     let st = 'missing';
     if (/^\d{4}-\d{2}-\d{2}/.test(it.originallyAvailableAt || '') && it.originallyAvailableAt.slice(0, 10) > today) st = 'upcoming';
     else if (num(it.leafCount) === 0) st = 'upcoming'; // announced, no episodes yet
+    else if (!it.originallyAvailableAt && dates.get(n) > today) st = 'upcoming';
     state.set(n, st);
   }
   for (const n of show.owned) if (n >= 1) state.set(n, 'have');
@@ -360,7 +366,7 @@ function compare(show, all, episodes, today) {
       if (n === null) n = seasonOf.get(String(ep.parentRatingKey || '').split('/').pop());
       const e = num(ep.index), date = String(ep.originallyAvailableAt || '').slice(0, 10);
       if (n === undefined || n === null || n < 1 || e === null || e < 1 || !show.owned.has(n)) continue;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) continue;
+      if (!isDate(date) || date > today) continue;
       const have = show.eps.get(n);
       if (have && have.size && !have.has(e)) { if (!gaps.has(n)) gaps.set(n, new Set()); gaps.get(n).add(e); }
     }

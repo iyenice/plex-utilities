@@ -45,6 +45,9 @@ P0 = certain data loss, P1 = data loss or no usable backup in a plausible case, 
 | PB-19 | P3 | `robocopyArgs` | On NAS boxes that round file times, a weekly backup could copy everything again, with Plex stopped | The copy tool compared times exactly | Two seconds of tolerance (`/FFT`) | FAULT (option only); reports from NAS users. **Not reproduced**: first claimed for exFAT disks too, but WIN shows Windows copies nothing again there, with or without the option | Fixed as a precaution, no NAS tested |
 | PB-20 | P2 | `doBackup`, `preCopyArgs` | Plex was stopped for the whole first copy, hours for a big library | Everything was copied after stopping Plex | All but the live databases is copied first, while Plex runs; the mirror afterwards sets differences right | SIM, FAULT | Fixed, WIN |
 | PB-21 | P3 | `damagedMark` | On FAT and exFAT the mark that makes a damaged copy be replaced could not be set (came with PB-06) | Date before 1980 | A date those disks can store | SIM (date only) | Fixed |
+| PB-22 | P2 | `dirSize`, `doRestore` | Plex folder itself moved to another disk by a link: the free-space check before a backup saw almost nothing to copy, and a restore put the whole library on the old (small) disk without a word, after measuring the wrong one | The link was not followed when counting; free space was asked behind the link | Counted through the link; a restore names the link and measures the disk it writes to | SIM, FAULT | Fixed, not yet on WIN |
+| PB-23 | P3 | `doBackup` | A network drive that is offline could keep Plex stopped longer | Drives and Plex version were read after Plex stopped | Read before | SIM | Fixed; the length of the wait not measured |
+| PB-24 | P2 | `doRestore` | Plex opened during a restore: "restore complete", though Plex had written into files that were still being put back | Checked for a backup, not for a restore | Plex is closed, everything is put back, and you are told to try again | SIM | Fixed |
 | WEB-01 | P2 | `pickConnection`, all four tools | With a server shared with you, its access token could be sent to, and the wrong server read on, your own network | Any machine that answered was accepted | Machine must identify as that server; no token over plain http before that | SIM, FAULT | Fixed |
 | WEB-02 | P2 | Missing Movies, Movie Picks | Film with two IMDb IDs on Wikidata shown as missing or suggested although owned | Only one ID kept | All IDs count | SIM | Fixed |
 | WEB-03 | P2 | Missing Movies | Film without an IMDb ID on Wikidata always "missing" | Title match only if Plex had no ID | Title and year used when either side has none | SIM | Fixed |
@@ -55,6 +58,14 @@ P0 = certain data loss, P1 = data loss or no usable backup in a plausible case, 
 | WEB-08 | P2 | File Paths, Missing Seasons | Search for "istanbul" did not find "İstanbul", "kis" not "Kış" | Browsers turn İ into two characters; accents were compared | Search ignores capitals and accents | SIM | Fixed |
 | WEB-09 | P3 | File Paths | A one-letter search in a big TV library froze the page for 1.3 to 1.5 s per letter (1,000 shows, 60,000 episodes) | Drew every matching episode, 130,000 elements | Shows with over 30 matches stay closed with a count; names are prepared once. 0.07 s | measured in Chrome | Fixed |
 | WEB-10 | P3 | Plex Tools | Big libraries were read one page after another | - | Four pages at a time: 60 pages of 0.2 s took 11.6 s, now 3.5 s | SIM, measured | Fixed |
+| WEB-11 | P2 | Movie Picks | A film you own could be suggested if Plex has no IMDb ID for it | Compared by ID only | Title and year used for those | SIM | Fixed |
+| WEB-12 | P3 | Movie Picks | Films longer than 6 h 40 min were taken for shorts and left out | Any length above 400 was read as seconds | Above 1,000 | SIM | Fixed |
+| WEB-13 | P3 | Missing Movies | A film whose date Wikidata lists as "unknown" broke the order "newest first"; a short with its length in seconds counted as a full film | Values not checked | Checked | SIM | Fixed |
+| WEB-14 | P2 | Missing Seasons | An announced season without a date was "missing" although none of its episodes is out | Only the season's own date was read | Its first episode's date is used | SIM | Fixed |
+| WEB-15 | P3 | Missing Movies, Movie Picks | Films were looked up on Wikidata one batch after another | - | Two batches at a time (Wikidata allows five) | SIM: half as many waits; not timed against the real Wikidata | Improved |
+
+PB-22 to PB-24 and WEB-11 to WEB-15 come from a fourth pass on 22 December 2026, after commit
+`dfa1819`. No existing test was changed.
 
 PB-19 to PB-21 and WEB-08 to WEB-10 come from a third pass on 22 December 2026, after commit
 `e523dd8`. One test changed on purpose: "nothing may be copied while Plex is running" is now
@@ -117,10 +128,10 @@ Fixed on 22 December 2026, after the audit: R-01, R-03, R-04, R-07. The others a
 |---|---|---|
 | Go tests, coverage | pass, 81.8% | pass (also with the race detector), 85.3% |
 | Faults planted in Plex Backup that no test noticed | 16 of 41 | 2 of 112 (a warning line on screen, and a speed-up that only shows on Windows) |
-| Browser-tool tests | 14 | 31; all 9 planted faults noticed |
+| Browser-tool tests | 14 | 35; all 9 planted faults noticed (fourth pass not included) |
 | Go tests under load (including new ones) | failed 6 of 18 before the PB-12 fix | failed 0 of 24 |
 | Browser tests in GitHub Actions | none | `.github/workflows/web-tools.yml`; now also `test/browser.py`, 27 checks in a real Chrome, all pass |
-| Windows test | 34 checks | 54 checks, all pass |
+| Windows test | 34 checks | 57 checks; the 54 before the fourth pass all pass |
 
 No test was weakened or removed. A few were edited because function parameters changed. Two were changed on purpose: one took an empty `Versions` folder for a backup (PB-15), one used 13 hours as "long ago" for a lock (now 72, PB-13).
 

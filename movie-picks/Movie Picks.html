@@ -365,11 +365,12 @@ const MAX_DIRS = 60, MIN_META = 70, BATCH = 250;
 async function recommend(have, alive) {
   const mine = new Set(have.map(h => h.imdb).filter(Boolean));
   const myIds = [...mine], dirCount = new Map(), genreCount = new Map();
-  for (let i = 0; i < myIds.length; i += 300) {
+  for (let i = 0; i < myIds.length; i += 600) {   // two questions at a time; Wikidata allows five
     if (!alive()) return null;
-    $('phase').textContent = `Learning what you collect… ${Math.min(i + 300, myIds.length)} of ${myIds.length} movies`;
+    $('phase').textContent = `Learning what you collect… ${Math.min(i + 600, myIds.length)} of ${myIds.length} movies`;
     const seenD = new Set(), seenG = new Set();
-    for (const b of await sparql(qMine(myIds.slice(i, i + 300)))) {
+    const parts = [myIds.slice(i, i + 300), myIds.slice(i + 300, i + 600)].filter(x => x.length);
+    for (const b of (await Promise.all(parts.map(x => sparql(qMine(x))))).flat()) {
       if (b.dir && !seenD.has(b.im.value + b.dir.value)) { seenD.add(b.im.value + b.dir.value); dirCount.set(qid(b.dir.value), (dirCount.get(qid(b.dir.value)) || 0) + 1); }
       if (b.g && !seenG.has(b.im.value + b.g.value)) { seenG.add(b.im.value + b.g.value); genreCount.set(qid(b.g.value), (genreCount.get(qid(b.g.value)) || 0) + 1); }
     }
@@ -418,15 +419,17 @@ async function recommend(have, alive) {
       if (b.dir) { const d = qid(b.dir.value), n = b.dl ? b.dl.value : b.dm ? b.dm.value : ''; if (n || !c.dirs.has(d)) c.dirs.set(d, n || c.dirs.get(d) || ''); }
       if (b.g && b.gl) { c.genres.set(qid(b.g.value), b.gl.value.replace(/ film$/, '')); genreName.set(qid(b.g.value), b.gl.value.replace(/ film$/, '')); }
       let dur = b.dur ? parseFloat(b.dur.value) : 0;
-      if (dur > 400) dur /= 60;   // some lengths are stored in seconds
+      if (dur > 1000) dur /= 60;   // some lengths are stored in seconds; the longest films run 7 to 14 hours
       if (dur > 0 && (!c.dur || dur < c.dur)) c.dur = dur;
     }
   }
   // score: critics + how well it fits what you collect
   const owned = Math.max(1, myIds.length);
   const share = g => (genreCount.get(g) || 0) / owned;
-  const out = [];
+  const out = [], byTitle = new Map();   // films in Plex without an IMDb ID: known by title and year only
+  for (const h of have) if (!h.imdb) byTitle.set(norm(h.title), [...(byTitle.get(norm(h.title)) || []), h.year]);
   for (const c of cand) {
+    if ((byTitle.get(norm(c.title)) || []).some(y => !y || Math.abs(y - c.year) <= 1)) continue;
     if (!c.title || c.year < 1980 || (c.dur && c.dur < 40)) continue;
     const myDirs = [...c.dirs.keys()].filter(d => dirN.has(d));
     const fit = Math.max(0, ...[...c.genres.keys()].map(share));
@@ -447,7 +450,7 @@ async function scanAll(alive) {
   const r = await recommend(res.have, alive);
   if (!r) return null;
   const noImdb = res.have.filter(h => !h.imdb).length, notes = [...res.notes];
-  if (noImdb) notes.push(`${pl(noImdb, 'movie')} in Plex ${noImdb === 1 ? 'has' : 'have'} no IMDb ID, so ${noImdb === 1 ? 'it' : 'they'} couldn't be used.`);
+  if (noImdb) notes.push(`${pl(noImdb, 'movie')} in Plex ${noImdb === 1 ? 'has' : 'have'} no IMDb ID, so ${noImdb === 1 ? 'it is' : 'they are'} only recognised by title and year.`);
   return {...r, owned: res.have.length, notes, libs: res.libs};
 }
 

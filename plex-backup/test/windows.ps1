@@ -117,6 +117,15 @@ $o = & $pb backup -dest $dest | Out-String; $m = Get-Content "$dest\backup-manif
 Check 'junction is reported, not called complete' ($LASTEXITCODE -eq 0 -and $o -match 'NOT COMPLETE' -and -not $m.Verified -and @($m.NotIncluded) -contains 'LinkedTest') $o
 [IO.Directory]::Delete($jn)
 
+'--- the whole Plex folder moved elsewhere, with a junction in its place'
+StopPlex; Move-Item $data 'C:\PlexMoved'; New-Item -ItemType Junction -Path $data -Target 'C:\PlexMoved' | Out-Null
+$o = & $pb backup -dest $dest -norestart | Out-String; $m = Get-Content "$dest\backup-manifest.json" -Raw | ConvertFrom-Json
+Check 'backup through the junction is complete' ($LASTEXITCODE -eq 0 -and $m.Verified -and (Test-Path "$dest\Data\Plug-in Support\Databases\com.plexapp.plugins.library.db")) $o
+$o = & $pb restore -dest $dest -yes -norestart | Out-String
+Check 'restore says that the library moves' ($LASTEXITCODE -eq 0 -and $o -match 'is a link to' -and $o -match 'PlexMoved') $o
+Check 'restore made a normal folder, old files kept' (-not (Get-Item $data -Force).LinkType -and (Test-Path "$data\Plug-in Support\Databases\com.plexapp.plugins.library.db") -and (Test-Path 'C:\PlexMoved\Plug-in Support\Databases\com.plexapp.plugins.library.db'))
+Get-Item "$data.before-restore-*" -Force -ErrorAction SilentlyContinue | Where-Object LinkType | ForEach-Object { [IO.Directory]::Delete($_.FullName) }
+
 '--- another Plex server must not replace this backup'
 StopPlex; $was = (Get-ItemProperty $key).ProcessedMachineIdentifier; $regs = @(Get-ChildItem "$dest\Registry").Count
 Check 'Plex has a server id in the registry' ([bool]$was)

@@ -68,6 +68,35 @@ test('Movie Picks: owned, old and unreleased films are not suggested', async () 
     : q.includes('?fl ?fm ?dir') ? [['Q3', 'Two'], ['Q4', 'Yojimbo', '1961-04-25'], ['Q5', 'Future'], ['Q6', 'Good']].filter(([i]) => q.includes('wd:' + i + ' ') || q.includes('wd:' + i + '}') || q.includes('wd:' + i + '\n')).map(([i, t, d]) => ({ f: v('x/' + i), fl: v(t), ...(d && { d: v(d + 'T00:00:00Z') }) })) : []);
   assert.equal((await pk.recommend([{ imdb: 'tt22', title: 'Two', year: 2002 }], () => true)).picks.map(p => p.title).join(), 'Good');
 });
+test('Movie Picks: a film you own without an IMDb ID is not suggested, and very long films are', async () => {
+  const pk = load(TOOLS[2]), v = x => ({ value: x }), m = (q, im, d) => ({ f: v('x/' + q), im: v(im), score: v('90/100'), d: v(d + 'T00:00:00Z') });
+  const films = [['Q3', 'Heat', '1995', 170], ['Q4', 'Heat', '2013', 117], ['Q5', 'Long Tango', '1994', 439], ['Q6', 'In Seconds', '2001', 5400], ['Q7', 'Short', '2002', 12]];
+  pk.X.setSparql(async q => q.includes('?im ?dir ?g') ? [] : q.includes('P444') ? films.map(([i, , y]) => m(i, 'tt' + i.slice(1), y + '-05-05'))
+    : q.includes('?fl ?fm ?dir') ? films.filter(([i]) => q.includes('wd:' + i)).map(([i, t, , dur]) => ({ f: v('x/' + i), fl: v(t), dur: v(String(dur)) })) : []);
+  const got = (await pk.recommend([{ imdb: '', title: 'Heat', year: 1996 }], () => true)).picks;
+  assert.equal(got.map(p => p.title + ' ' + p.year + ' ' + p.dur).sort().join(), 'Heat 2013 117,In Seconds 2001 90,Long Tango 1994 439');
+});
+test('Missing Movies: an unknown date or a length in seconds on Wikidata does not mislead', () => {
+  const row = (q, d, dur) => ({ series: { value: 'x/Q1' }, film: { value: 'x/' + q }, fl: { value: 'F' + q.slice(1) }, im: { value: 'tt' + q.slice(1) }, d: { value: d }, ...(dur && { dur: { value: dur } }) });
+  const s = mm.buildSeries([row('Q1', '2000-05-05T00:00:00Z'), row('Q2', 'http://www.wikidata.org/.well-known/genid/abc'), row('Q3', '2004-05-05T00:00:00Z', '1200')], [{ title: 'F1', year: 2000, imdb: 'tt1' }])[0];
+  assert.equal(s.newest, 2004);
+  assert.equal(s.films.map(f => [f.title, f.year, f.state, f.short].join()).join(' '), 'F1,2000,have,false F3,2004,miss,true F2,0,soon,false');
+});
+test('Missing Seasons: a season without a date is not missing while none of its episodes is out', () => {
+  const ms = load(TOOLS[3]), show = { owned: new Set([1]), eps: new Map([[1, new Set([1])]]) };
+  const s = n => ({ ratingKey: 'k' + n, index: n }), e = (n, i, d) => ({ parentIndex: n, index: i, originallyAvailableAt: d });
+  // 2: out without your copy, 3: all still to come, 4: no dates at all, so it stays listed
+  ms.compare(show, [s(1), s(2), s(3), s(4)], [e(1, 1, '2020-01-01'), e(2, 1, '2021-01-01'), e(2, 2, '2031-01-01'), e(3, 1, '2030-01-01'), e(4, 1)], '2026-12-22');
+  assert.equal(show.seasons.map(x => x.n + x.state).join(), '1have,2missing,3upcoming,4missing');
+});
+test('Wikidata lookups for a big library run two at a time, complete and never more', async () => {
+  for (const [f, run] of [[TOOLS[1], a => a.lookupSeries(Array.from({ length: 1500 }, (_, i) => 'tt' + i), () => true)], [TOOLS[2], a => a.recommend(Array.from({ length: 1500 }, (_, i) => ({ imdb: 'tt' + i, title: 'T' + i, year: 2000 })), () => true)]]) {
+    const app = load(f), seen = new Set(); let open = 0, most = 0;
+    app.X.setSparql(async q => { most = Math.max(most, ++open); for (const m of q.matchAll(/"(tt\d+)"/g)) seen.add(m[1]); await new Promise(r => setTimeout(r, 5)); open--; return []; });
+    await run(app);
+    assert.equal(seen.size, 1500, f); assert.equal(most, 2, f);
+  }
+});
 test('search ignores capitals and accents, the Turkish ones too', () => {
   for (const f of [TOOLS[0], TOOLS[3]]) {
     const plain = vm.runInContext('plain', load(f));

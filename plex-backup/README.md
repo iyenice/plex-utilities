@@ -32,6 +32,9 @@ One file (`PlexBackup.exe`), no installation, no dependencies.
 - Folders in the Plex data folder that are links to another place (for example
   `Metadata` moved to a bigger disk) are not copied. They are named in the result, the
   backup is not called verified, and a restore names them again.
+- If the Plex data folder itself is a link to another disk, it is backed up in full. A
+  restore makes a normal folder in its place, so that disk needs the room; Plex Backup
+  says so first and keeps the link and its files.
 - Only one backup or restore can use a backup folder at a time (`backup.lock`).
 - If the file copy is cut off, the backup folder is marked `BACKUP-INCOMPLETE.txt`
   until a later backup completes.

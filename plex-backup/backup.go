@@ -112,7 +112,8 @@ func dirSize(root string, excludeTop []string) uint64 {
 		skip[filepath.Join(root, e)] = true
 	}
 	var total uint64
-	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	// with a separator at the end a root that is itself a link is followed
+	filepath.WalkDir(root+string(filepath.Separator), func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -306,6 +307,8 @@ func doBackup(o options) (summary string, err error) {
 			startPlex(plexExe)
 		}
 	}
+	// before Plex stops: a network drive that is offline can hold Windows up here
+	drives, version := listDrivesFn(), plexVersionFn(plexExe)
 	if wasRunning {
 		if err := stopPlex(); err != nil {
 			return "", err
@@ -349,9 +352,9 @@ func doBackup(o options) (summary string, err error) {
 	m := DriveMap{
 		Created:      nowFn().Format("2006-01-02T15:04:05"),
 		ComputerName: host,
-		PlexVersion:  plexVersionFn(plexExe),
+		PlexVersion:  version,
 		Libraries:    libs,
-		Drives:       listDrivesFn(),
+		Drives:       drives,
 	}
 	if libErr != nil {
 		if old, err := loadMap(o.dest); err == nil { // keep what the last good backup knew

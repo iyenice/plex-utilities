@@ -254,7 +254,22 @@ func doRestore(o options) (err error) {
 	}
 
 	need := dirSize(dataSrc, nil) + 1<<30
-	enough := func(dir string) error {
+	// the backup's own settings say where its data folder goes
+	cur, known := plexDataDir(), false
+	if custom := regFileValue(regFile, "LocalAppDataPath"); !strings.HasPrefix(custom, "hex") {
+		cur, known = dataDirIn(custom), true
+	}
+	if to, err := os.Readlink(cur); err == nil { // a link or junction
+		fmt.Printf("WARNING: the Plex folder %s is a link to %s. A restore makes a normal folder there, so the library (%.1f GB) goes to that disk instead. The link and its files are kept.\n", cur, to, gb(need-1<<30))
+		if o.strict {
+			return fmt.Errorf("the Plex folder is a link to %s, but a restore would put the library in %s itself. Make sure that disk has room, then tick \"restore anyway\"", to, cur)
+		}
+		if !o.yes && !confirm("Continue?") {
+			return errors.New("cancelled")
+		}
+	}
+	enough := func(target string) error { // the folder is made anew in its parent, also when a link is there now
+		dir := filepath.Dir(target)
 		for !exists(dir) && filepath.Dir(dir) != dir {
 			dir = filepath.Dir(dir)
 		}
@@ -263,9 +278,8 @@ func doRestore(o options) (err error) {
 		}
 		return nil
 	}
-	// the backup's own settings say where its data folder goes
-	if custom := regFileValue(regFile, "LocalAppDataPath"); !strings.HasPrefix(custom, "hex") {
-		if err := enough(dataDirIn(custom)); err != nil {
+	if known {
+		if err := enough(cur); err != nil {
 			return fmt.Errorf("%v. Nothing was changed", err)
 		}
 	}
@@ -365,6 +379,12 @@ func doRestore(o options) (err error) {
 	result := checkDatabases(sqlite, dbDirOf(target))
 	if result == dbCorrupt {
 		return undo(errors.New("the restored database failed its integrity check"))
+	}
+	if on, _ := runningPlexFn(); on { // it wrote into files that were still being put back
+		if err := stopPlex(); err != nil {
+			return fmt.Errorf("Plex was started during the restore and does not close (%v). Close it, then choose Undo restore", err)
+		}
+		return undo(errors.New("Plex was started during the restore, so the restored files can't be trusted. Leave Plex closed and restore again"))
 	}
 	if err := os.Remove(journal); err != nil {
 		return undo(fmt.Errorf("could not remove %s: %v", journal, err))

@@ -53,7 +53,7 @@ Go 1.24, standard library only (no modules to download), cross-compiled from Lin
 
 ```
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o PlexBackup.exe .
-go test ./...                 # 54 tests; the end-to-end ones need python3, iconv and sh
+go test ./...                 # 128 tests; the end-to-end ones need python3, iconv and sh
 go test -race -count=3 ./...
 go test -run '^$' -fuzz '^FuzzParseHistory$' -fuzztime 25s .   # six fuzz targets in fuzz_test.go
 PLEXBACKUP_NO_WINDOW=1 ./pb   # Linux build: prints the window address instead of opening Edge
