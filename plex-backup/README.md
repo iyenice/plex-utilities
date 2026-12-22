@@ -45,7 +45,8 @@ One file (`PlexBackup.exe`), no installation, no dependencies.
 - A backup is **verified** only when Plex's own SQLite confirmed both databases are
   intact, in the original and in the copy on the backup drive. If that check cannot run, the backup is kept but shown as
   "Completed, not verified". A corrupt database stops the backup.
-- Writes the result of every run to `backup-history.log`.
+- Writes the result of every run to `backup-history.log`. The window turns red when the
+  last good backup is more than 8 days old, or when the backup drive cannot be reached.
 
 ### Automatic backup
 - Creates and removes a weekly scheduled task (you choose day and time).
@@ -64,6 +65,10 @@ One file (`PlexBackup.exe`), no installation, no dependencies.
 - Checks that network drives are mapped to the same share.
 
 ### Restore
+- If the power fails or the PC crashes during a restore, open Plex Backup again: it shows
+  **Undo restore**, which puts the previous library and settings back (command line:
+  `PlexBackup.exe undo-restore`). Until then, backups to that folder are refused, so a
+  half-restored Plex can never replace a good backup.
 - Checks the backup first (library database present, newest database version reads
   back, registry export only touches the Plex key, free space) and changes nothing
   if a check fails.
@@ -170,8 +175,8 @@ Shut down Plex on the old machine afterwards: two servers with the same identity
   can read and never share it. Plex Backup does not encrypt it.
 - If two drives swapped letters with each other, the fix reports it but does not change them.
 - Links are looked for in the top three folder levels only.
-- If you run the exe as administrator and restore, Plex may be started as administrator
-  too, and backups then refuse to run. Close Plex and start it normally.
+- If you run the exe as administrator, it asks Windows to start Plex with normal rights. If
+  that fails it says so: close Plex and start it normally, or later backups refuse to run.
 - The failure alert is a desktop window. If the scheduled task cannot run at all (for
   example nobody is signed in, or the exe was moved), there is no alert; the window
   warns when the task points to another copy of the exe.
@@ -225,14 +230,16 @@ Plex, not on your everyday Plex.
 
 ## Release notes
 
-### 1.0.0, updated download (2026-12-22)
-The first 1.0.0 file was replaced on 22 December 2026; if yours is older, download it again.
+### 1.0.0, updated 2026-12-22
+If your copy is older than 22 December 2026, replace it.
 Fixes from the December 2026 audit (details in `../AUDIT.md`): another or empty Plex no
 longer replaces the backup; folders with `[ ]` in their name and whole drives (`E:\`)
 work; your own `Data` folder is safe next to a `Versions` folder; Plex keeps normal
 priority after the weekly backup; linked folders are reported; the copy itself is
 checked; the last checked database is always kept; the window warns when the weekly
 task still uses old settings. Weekly task: open the window once and save the schedule again.
+A restore that is cut off by a power cut can be undone. The window warns when the last
+good backup is more than 8 days old, or when the backup drive is not connected.
 
 ### 1.0.0 (2026-12-15)
 First release.

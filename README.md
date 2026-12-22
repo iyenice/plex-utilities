@@ -1,22 +1,46 @@
 # Plex Utilities
 
-Small tools for running a Plex Media Server at home. Each tool lives in its own folder
-and stands on its own.
+Two free tools for running a Plex Media Server at home. No accounts besides your own Plex
+one, no tracking, nothing sent to anyone but Plex and the public film databases named below.
 
-| Tool | What it does | Form | Status |
-|---|---|---|---|
-| [Plex Backup](plex-backup/) | Backs up and restores a Plex Media Server on Windows: settings, library database (versioned), posters and metadata. Weekly schedule, drive-letter check for moving to a new PC. | Portable Windows exe (Go) | 1.0.0 |
-| [Missing Seasons](missing-seasons/) | Signs in with Plex and lists which seasons and episodes are missing from your TV shows, with an ignore list and ended/airing labels. | Single HTML file, opened from disk | 1.0.0 |
-| [Movie Paths](movie-paths/) | Signs in with Plex and lists every movie, series and music album with the full path of each file, flags anything you have more than once (e.g. 1080p on one disk, 4K on another), and groups files by disk. | Single HTML file, opened from disk | 1.0.0 |
-| [Missing Movies](missing-movies/) | Signs in with Plex and, for every film series you own part of (Alien, RoboCop, Bourne…), lists the films you don't have yet, using Wikidata. | Single HTML file, opened from disk | 1.0.0 |
-| [Movie Picks](movie-picks/) | Signs in with Plex and suggests well-reviewed films from 1980 on that you don't have, weighed by the directors and genres you collect, using Wikidata (Metacritic scores, Best Picture). | Single HTML file, opened from disk | 1.0.0 |
-| [Plex Tools](plex-tools/) | Movie Paths, Missing Movies, Missing Seasons and Movie Picks in one page with one sign-in. | Single HTML file, opened from disk | 1.0.0 |
+## Plex Backup
 
-## Downloads
+Protects your server: settings, library database, posters and metadata. Weekly schedule,
+one-click restore, and help with moving to a new PC. Windows, one portable exe.
 
-Ready-to-use files are on the [Releases page](https://github.com/iyenice/plex-utilities/releases):
-`PlexBackup-1.0.0.zip` (Plex Backup), `Plex.Tools.html` (Plex Tools, all browser tools in one)
-and `Missing.Seasons.html` (Missing Seasons on its own).
+![Plex Backup window](docs/plex-backup.png)
+
+**Start in 30 seconds**
+
+1. Download `PlexBackup-1.0.0.zip` from the [Releases page](https://github.com/iyenice/plex-utilities/releases) and unzip it into a folder of its own.
+   The file must be dated 22 December 2026 or later: the first one had serious bugs ([AUDIT.md](AUDIT.md)).
+2. Double-click `PlexBackup.exe`. Windows may warn because the exe is not signed: More info > Run anyway.
+3. Press **Change** and pick a folder on another drive, then **Back up now**. Look for "Completed and verified".
+4. Settings > **Schedule weekly backup**.
+
+Full guide, limits and test status: [plex-backup/README.md](plex-backup/README.md).
+
+## Plex Tools
+
+Shows what you have, what's missing and what to watch next. One page in your browser,
+one sign-in, read-only: it changes nothing on your server.
+
+![Plex Tools, File Paths tab with example films](docs/plex-tools.png)
+
+- **File Paths**: every film, series and album with its full path, and anything you have twice.
+- **Missing Movies**: gaps in the film series you collect (uses Wikidata).
+- **Missing Seasons**: gaps in your TV shows (uses Plex and TVmaze).
+- **Movie Picks**: well-reviewed films you don't have (uses Wikidata).
+
+**Start in 30 seconds**
+
+1. Open [plex-tools/Plex Tools.html](plex-tools/Plex%20Tools.html) and press the download button.
+2. Open it from your disk with Chrome or Edge.
+3. Press **Sign in with Plex**.
+
+Each tab also exists as a page of its own, in [movie-paths](movie-paths/),
+[missing-movies](missing-movies/), [missing-seasons](missing-seasons/) and
+[movie-picks](movie-picks/). They do the same thing.
 
 ## Building Plex Backup
 
@@ -30,24 +54,12 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o P
 
 See [plex-backup/README.md](plex-backup/README.md) for features, usage and release notes.
 
-## Using Missing Seasons
+## Tests
 
-Download `missing-seasons/Missing Seasons.html` and open it in a browser straight from
-disk. It does not work when hosted on a website (see its handoff notes).
-
-Tests of all browser tools (Node 20 or newer, no packages): `node --test test/*.mjs */test/*.mjs`
-
-## Using Movie Paths
-
-Download `movie-paths/Movie Paths.html` and open it in a browser straight from disk. Read-only.
-
-## Using Missing Movies
-
-Download `missing-movies/Missing Movies.html` and open it in a browser straight from disk. Read-only.
-
-## Using Movie Picks
-
-Download `movie-picks/Movie Picks.html` and open it in a browser straight from disk. Read-only.
+```
+cd plex-backup && go test ./...
+node --test test/*.mjs */test/*.mjs     # browser tools, Node 20 or newer, no packages
+```
 
 ## Notes
 

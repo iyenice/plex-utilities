@@ -23,3 +23,4 @@ func detachConsole()                      {}
 func openWindow(url string) error         { return errors.New("Windows only") }
 func plexForeign() bool                   { return false }
 func processAlive(pid int) bool           { return syscall.Kill(pid, 0) == nil }
+func startAsUser(exe string) bool         { return false }

@@ -73,17 +73,19 @@ My own first fixes were reviewed a second time. Four mistakes were found and cor
 
 REGRESSED: none found. STILL OPEN: none of the earlier confirmed defects.
 
-## Suspected or accepted risks (open)
+## Suspected or accepted risks
+
+Fixed on 22 December 2026, after the audit: R-01, R-03, R-04, R-07. The others are open unless closed.
 
 | ID | Sev | Type | Risk | Next step |
 |---|---|---|---|---|
-| R-01 | P2 | Suspected | Restore run as administrator starts Plex as administrator; later backups refuse to run. Only explained in the window and README | Check on a PC, then start Plex unelevated |
+| R-01 | P2 | Fixed, **not proven on Windows** | Restore or backup run as administrator started Plex as administrator; later backups refused to run | Now started through the desktop with normal rights; if that fails it says so. SIM, FAULT. Needs one try on a normal PC |
 | R-02 | - | Closed | Plex started by the weekly task might be closed when the task ends | Not the case: Plex kept running at normal priority (WIN) |
-| R-03 | P2 | Architectural | Power loss in the middle of a restore: no automatic undo. The old folder and settings are kept beside it, for repair by hand | Write a journal file, offer undo at next start |
-| R-04 | P2 | Architectural | If the backup drive is missing for weeks, only the desktop alert tells you; the window still shows the last good run | Warn when the last good backup is older than 8 days |
+| R-03 | P2 | Fixed | Power loss in the middle of a restore: no undo, and the next backup could save the half-restored library | A journal file; **Undo restore** in the window, `undo-restore` on the command line; backup and restore refused until then. SIM (cut at 5 points and during the undo), FAULT; Windows test kills a real restore |
+| R-04 | P2 | Fixed | No warning in the window about old backups; with the backup drive unplugged it said "No backup yet" | Red after 8 days, and "Backup drive not found". SIM, FAULT, checked in Chrome |
 | R-05 | P2 | Architectural | Backups hold the Plex token unencrypted (documented) | Ilker's decision; needs a recovery plan first |
 | R-06 | P3 | Suspected | Volumes mounted in a folder without a letter are reported as not attached | Test with such a volume |
-| R-07 | P3 | Suspected | Free space for a restore is measured before the settings are imported, so on the wrong drive if the data folder moves | Measure again after the import |
+| R-07 | P3 | Fixed | Free space for a restore was measured on the wrong drive if the data folder moves | Measured on the drive the backup names, and again after the import. SIM, FAULT |
 | R-08 | P3 | Architectural | Links deeper than three levels are not noticed (documented) | Accept |
 | R-09 | P3 | Product | Missing Seasons lists a show twice if it is in two libraries | Ilker's decision |
 | R-10 | P3 | Architectural | Saved sign-in can be read by other HTML files opened from disk in the same browser (documented) | Accept, or host the page |
@@ -125,5 +127,5 @@ Not tested: a real Plex account or server with the browser tools during this aud
 1. Done 22 December 2026: pushed, Windows test passed.
 2. Replace the public Plex Backup 1.0.0 download.
 3. Run the README "First-run checklist" once on ilker-p15, backup steps only.
-4. R-01, R-04, R-07: small fixes. R-03: a bigger one.
+4. Done 22 December 2026: R-01, R-03, R-04, R-07. Try R-01 once on a normal PC.
 5. Move the browser checks into the repository.

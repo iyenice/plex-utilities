@@ -305,3 +305,19 @@ func processAlive(pid int) bool {
 	}
 	return code == 259 // STILL_ACTIVE
 }
+
+// startAsUser starts exe with normal rights through the desktop's Explorer when this
+// process runs as administrator next to a normal desktop (UAC). It returns false
+// when that does not apply, so the caller starts exe itself.
+func startAsUser(exe string) bool {
+	t, err := syscall.OpenCurrentProcessToken()
+	if err != nil {
+		return false
+	}
+	defer t.Close()
+	var kind, n uint32 // TokenElevationType: 2 = elevated half of a split token
+	if syscall.GetTokenInformation(t, 18, (*byte)(unsafe.Pointer(&kind)), 4, &n) != nil || kind != 2 {
+		return false
+	}
+	return exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), exe).Start() == nil
+}

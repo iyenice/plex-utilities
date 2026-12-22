@@ -76,6 +76,22 @@ $ta = (Get-ScheduledTask | Where-Object { $_.Actions.Execute -match 'PlexBackup'
 Check 'weekly task to a whole drive is quoted properly' ($ta -match '-dest "M:\\\\" -keep') $ta
 & $pb unschedule | Out-Null
 
+'--- the PC dies in the middle of a restore'
+$pad = "$dest\Data\Metadata\Pad"; New-Item -ItemType Directory $pad -Force | Out-Null
+1..6000 | ForEach-Object { [IO.File]::WriteAllText("$pad\$_.txt", 'x') } # so the copy takes a while
+$asides = { @(Get-ChildItem $env:LOCALAPPDATA -Directory -Filter 'Plex Media Server.before-restore-*').Count }; $n0 = & $asides
+[IO.File]::WriteAllText("$data\newer-than-backup.txt", 'keep me')
+$p = Start-Process $pb "restore -dest `"$dest`" -yes" -PassThru -WindowStyle Hidden
+for ($i = 0; $i -lt 3000 -and (& $asides) -eq $n0; $i++) { Start-Sleep -Milliseconds 20 }
+taskkill /T /F /PID $p.Id | Out-Null; Get-Process robocopy -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+Check 'restore was cut off half way' ((Test-Path "$dest\RESTORE-UNFINISHED.json") -and -not (Test-Path "$data\newer-than-backup.txt"))
+$o = & $pb backup -dest $dest | Out-String; Check 'no backup of a half-restored Plex' ($LASTEXITCODE -ne 0 -and $o -match 'cut off') $o
+$o = & $pb undo-restore -dest $dest -yes | Out-String; Check 'undo after the cut' ($LASTEXITCODE -eq 0) $o
+Check 'library from before the restore is back' ((Test-Path "$data\newer-than-backup.txt") -and -not (Test-Path "$data\Metadata\Pad") -and -not (Test-Path "$dest\RESTORE-UNFINISHED.json"))
+Check 'same Plex server after the undo' ((Identity) -eq $id)
+Remove-Item "$data\newer-than-backup.txt"
+& $pb backup -dest $dest | Select-Object -Last 1; Check 'backups work again after the undo' ($LASTEXITCODE -eq 0)
+
 '--- a folder moved to another disk with a junction'
 New-Item -ItemType Directory 'M:\Moved' -Force | Out-Null; $jn = Join-Path $data 'LinkedTest'
 New-Item -ItemType Junction -Path $jn -Target 'M:\Moved' | Out-Null

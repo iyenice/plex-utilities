@@ -66,6 +66,7 @@ var (
 	processAliveFn           = processAlive
 	regStringFn              = regString
 	runningPlexFn            = runningPlex
+	startAsUserFn            = startAsUser
 	volumeNameFn             = volumeName
 	nowFn                    = time.Now
 	stopPoll                 = time.Second // how often to re-check that Plex has stopped
@@ -142,10 +143,12 @@ func exists(p string) bool {
 }
 
 func plexDataDir() string {
-	if c := regStringFn("LocalAppDataPath"); c != "" {
-		return filepath.Join(c, "Plex Media Server")
-	}
-	return filepath.Join(os.Getenv("LOCALAPPDATA"), "Plex Media Server")
+	return dataDirIn(regStringFn("LocalAppDataPath"))
+}
+
+// dataDirIn is the Plex data folder for a LocalAppDataPath setting ("" = default).
+func dataDirIn(custom string) string {
+	return filepath.Join(cmp.Or(custom, os.Getenv("LOCALAPPDATA")), "Plex Media Server")
 }
 
 func dbDirOf(dataDir string) string {
@@ -211,6 +214,15 @@ func startPlex(exe string) {
 		return
 	}
 	fmt.Println("Starting Plex...")
+	if startAsUserFn(exe) { // Plex Backup runs as administrator: Plex must not, or later backups are refused
+		for i := 0; i < 20; i++ {
+			time.Sleep(stopPoll)
+			if on, _ := runningPlexFn(); on {
+				return
+			}
+		}
+		fmt.Println("WARNING: Plex could not be started without administrator rights, so it now runs as administrator. Close it and start it normally before the next backup.")
+	}
 	cmd := exec.Command(exe)
 	cmd.Dir = filepath.Dir(exe)
 	if err := cmd.Start(); err != nil {
@@ -984,11 +996,14 @@ func regLines(path string) ([]string, error) {
 }
 
 // serverID returns the identity of the Plex server in a registry export, or "".
-func serverID(regFile string) string {
+func serverID(regFile string) string { return regFileValue(regFile, "ProcessedMachineIdentifier") }
+
+// regFileValue reads a text value from a registry export; "" if it is absent.
+func regFileValue(regFile, name string) string {
 	lines, _ := regLines(regFile)
 	for _, l := range lines {
-		if v, ok := strings.CutPrefix(l, `"ProcessedMachineIdentifier"=`); ok {
-			return strings.Trim(v, `"`)
+		if v, ok := strings.CutPrefix(l, `"`+name+`"=`); ok {
+			return strings.ReplaceAll(strings.Trim(v, `"`), `\\`, `\`)
 		}
 	}
 	return ""
@@ -1112,10 +1127,22 @@ func writeJSONFile(path string, v any) error {
 		os.Remove(tmp)
 		return err
 	}
+	flushFile(tmp) // or a power cut could leave an empty file under the final name
 	return os.Rename(tmp, path)
 }
 
+// flushFile makes sure a file is on the disk, not only in Windows' memory.
+func flushFile(path string) {
+	if f, err := os.OpenFile(path, os.O_RDWR, 0); err == nil {
+		f.Sync()
+		f.Close()
+	}
+}
+
 func doBackup(o options) (summary string, err error) {
+	if unfinishedRestore(o.dest) {
+		return "", errUnfinished
+	}
 	dataDir := plexDataDir()
 	if !backupHasDatabase(dataDir) {
 		return "", fmt.Errorf("no Plex library database in %s. Is Plex installed for this Windows user?", dataDir)
@@ -1470,6 +1497,129 @@ func regReplace(file string) error {
 	return nil
 }
 
+// restoreJournal is written before a restore changes anything and removed when
+// the restore is complete or undone. If it is still there, a restore was cut off.
+type restoreJournal struct {
+	Started, Computer string
+	RegBefore         string // export of the settings before the restore, in Registry; "" = there were none
+	Target, Aside     string // Plex data folder and where the previous one was put; "" = not reached yet
+	WasRunning        bool
+	PlexExe           string
+}
+
+const restoreJournalFile = "RESTORE-UNFINISHED.json"
+
+var (
+	restoreStepFn = func(step string) {} // tests cut the power here
+	errUnfinished = errors.New("a restore from this backup folder was cut off (power cut or crash), so Plex on this computer may be half restored. Undo it first: Undo restore in the window, or PlexBackup.exe undo-restore")
+)
+
+func loadJournal(dest string) (j restoreJournal, err error) {
+	b, err := os.ReadFile(filepath.Join(dest, restoreJournalFile))
+	if err == nil {
+		err = json.Unmarshal(b, &j)
+	}
+	return j, err
+}
+
+// unfinishedRestore: a restore on this computer was cut off.
+func unfinishedRestore(dest string) bool {
+	j, err := loadJournal(dest)
+	if err != nil {
+		return !errors.Is(err, os.ErrNotExist) && exists(filepath.Join(dest, restoreJournalFile))
+	}
+	host, _ := os.Hostname()
+	return strings.EqualFold(j.Computer, host)
+}
+
+// putBack returns Plex to its state before the restore. It can be repeated: if it
+// is cut off itself, the next call does what is left.
+func putBack(dest string, j restoreJournal) (note string, err error) {
+	regBefore := ""
+	if j.RegBefore != "" {
+		regBefore = filepath.Join(dest, "Registry", j.RegBefore)
+	}
+	if j.Target != "" && (j.Aside == "" || exists(j.Aside)) { // otherwise the old folder never moved, or is already back
+		if exists(j.Target) {
+			failed := freeName(j.Target + ".failed-restore-" + j.Started)
+			if e := os.Rename(j.Target, failed); e != nil {
+				return "", fmt.Errorf("UNDO FAILED: could not move the partly restored folder %s aside (%v). Your previous Plex folder is safe at %s and your previous settings at %s", j.Target, e, j.Aside, regBefore)
+			}
+			note = ". The partly restored folder was kept at " + failed
+		}
+		if j.Aside != "" {
+			if e := os.Rename(j.Aside, j.Target); e != nil {
+				return note, fmt.Errorf("UNDO FAILED: rename %s back to %s by hand (%v); previous settings: %s", j.Aside, j.Target, e, regBefore)
+			}
+		}
+	}
+	if e := regReplace(regBefore); e != nil {
+		return note, fmt.Errorf("UNDO FAILED for the settings: import %s by hand (%v). The Plex folder is back as it was", regBefore, e)
+	}
+	if e := os.Remove(filepath.Join(dest, restoreJournalFile)); e != nil && !errors.Is(e, os.ErrNotExist) {
+		return note, fmt.Errorf("everything is back, but %s could not be removed (%v); delete it by hand", filepath.Join(dest, restoreJournalFile), e)
+	}
+	return note, nil
+}
+
+// undoRestore finishes what a power cut interrupted: it puts the previous Plex back.
+func undoRestore(o options) error {
+	release, err := acquireLock(o.dest)
+	if err != nil {
+		return err
+	}
+	defer release()
+	j, err := loadJournal(o.dest)
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("there is no unfinished restore in " + o.dest)
+	}
+	manual := ". Nothing was changed. Put it back by hand: rename the folder \"Plex Media Server.before-restore-...\" back and import the newest BeforeRestore_ file in " + filepath.Join(o.dest, "Registry")
+	if err != nil {
+		return fmt.Errorf("%s cannot be read (%v)%s", restoreJournalFile, err, manual)
+	}
+	if host, _ := os.Hostname(); !strings.EqualFold(j.Computer, host) {
+		return fmt.Errorf("the unfinished restore ran on computer %s; undo it there. Nothing was changed", j.Computer)
+	}
+	// the file lies in the backup folder: only accept what a restore writes
+	if j.Target != "" && (!filepath.IsAbs(j.Target) || filepath.Base(j.Target) != "Plex Media Server") ||
+		j.Aside != "" && !strings.HasPrefix(j.Aside, j.Target+".before-restore-") || strings.ContainsAny(j.Started, `/\:`) {
+		return errors.New(restoreJournalFile + " names folders that are not Plex's" + manual)
+	}
+	if j.RegBefore != "" {
+		if j.RegBefore != filepath.Base(j.RegBefore) || strings.ContainsAny(j.RegBefore, `/\`) {
+			return errors.New(restoreJournalFile + " names a file outside the backup folder" + manual)
+		}
+		if err := validateReg(filepath.Join(o.dest, "Registry", j.RegBefore)); err != nil {
+			return fmt.Errorf("the saved settings %s are not usable (%v)%s", j.RegBefore, err, manual)
+		}
+	}
+	if j.Aside != "" && !exists(j.Aside) && !exists(j.Target) {
+		return fmt.Errorf("neither %s nor %s can be found. Is that drive attached? Nothing was changed", j.Aside, j.Target)
+	}
+	if plexForeignFn() {
+		return errors.New("Plex is running under another Windows account, as a service, or with administrator rights. Stop that Plex first. Nothing was changed")
+	}
+	fmt.Println("A restore was cut off. This puts back the Plex library and settings from before it.")
+	if !o.yes && !confirm("Continue?") {
+		return errors.New("cancelled")
+	}
+	running, exe := runningPlexFn()
+	if running {
+		if err := stopPlex(); err != nil {
+			return err
+		}
+	}
+	note, err := putBack(o.dest, j)
+	if err != nil {
+		return err
+	}
+	fmt.Println("UNDONE. Plex is back as it was before the restore" + note + ".")
+	if (running || j.WasRunning) && !o.noRestart {
+		startPlex(cmp.Or(exe, j.PlexExe, findPlexFile("", "Plex Media Server.exe")))
+	}
+	return nil
+}
+
 func doRestore(o options) (err error) {
 	dataSrc := filepath.Join(o.dest, "Data")
 	if !backupHasDatabase(dataSrc) {
@@ -1509,6 +1659,9 @@ func doRestore(o options) (err error) {
 		return err
 	}
 	defer release()
+	if unfinishedRestore(o.dest) {
+		return errUnfinished
+	}
 
 	plexExe := findPlexFile("", "Plex Media Server.exe")
 	wasRunning, running := runningPlexFn()
@@ -1564,8 +1717,20 @@ func doRestore(o options) (err error) {
 	}
 
 	need := dirSize(dataSrc, nil) + 1<<30
-	if free, ok := freeSpaceFn(filepath.Dir(plexDataDir())); ok && free < need {
-		return fmt.Errorf("not enough free space for the restored Plex folder: %.1f GB free, about %.1f GB needed (the current folder is kept). Nothing was changed", gb(free), gb(need))
+	enough := func(dir string) error {
+		for !exists(dir) && filepath.Dir(dir) != dir {
+			dir = filepath.Dir(dir)
+		}
+		if free, ok := freeSpaceFn(dir); ok && free < need {
+			return fmt.Errorf("not enough free space for the restored Plex folder: %.1f GB free, about %.1f GB needed (the current folder is kept)", gb(free), gb(need))
+		}
+		return nil
+	}
+	// the backup's own settings say where its data folder goes
+	if custom := regFileValue(regFile, "LocalAppDataPath"); !strings.HasPrefix(custom, "hex") {
+		if err := enough(dataDirIn(custom)); err != nil {
+			return fmt.Errorf("%v. Nothing was changed", err)
+		}
 	}
 
 	if wasRunning {
@@ -1589,51 +1754,61 @@ func doRestore(o options) (err error) {
 			restart()
 			return fmt.Errorf("could not save the current Plex settings (%v %s). Nothing was changed", err, strings.TrimSpace(string(out)))
 		}
+		flushFile(regBefore)
 	}
-	target, aside := "", ""
+	// The journal survives a power cut, so "undo-restore" can finish the job.
+	host, _ := os.Hostname()
+	j := restoreJournal{Started: stamp, Computer: host, WasRunning: wasRunning, PlexExe: plexExe}
+	if regBefore != "" {
+		j.RegBefore = filepath.Base(regBefore)
+	}
+	journal := filepath.Join(o.dest, restoreJournalFile)
+	if err := writeJSONFile(journal, j); err != nil {
+		restart()
+		return fmt.Errorf("could not write %s: %v. Nothing was changed", journal, err)
+	}
+	restoreStepFn("journal")
 	undo := func(why error) error {
-		msg := why.Error()
-		if target != "" && exists(target) {
-			failed := freeName(target + ".failed-restore-" + stamp)
-			if e := os.Rename(target, failed); e != nil {
-				return fmt.Errorf("%s. UNDO FAILED: could not move the partly restored folder %s aside (%v). Your previous Plex folder is safe at %s and your previous settings at %s", msg, target, e, aside, regBefore)
-			}
-			msg += ". The partly restored folder was kept at " + failed
-		}
-		if aside != "" {
-			if e := os.Rename(aside, target); e != nil {
-				return fmt.Errorf("%s. UNDO FAILED: rename %s back to %s by hand (%v); previous settings: %s", msg, aside, target, e, regBefore)
-			}
-		}
-		if e := regReplace(regBefore); e != nil {
-			return fmt.Errorf("%s. UNDO FAILED for the settings: import %s by hand (%v). The Plex folder is back as it was", msg, regBefore, e)
+		note, err := putBack(o.dest, j)
+		if err != nil {
+			return fmt.Errorf("%v%s. %v", why, note, err)
 		}
 		restart()
-		return fmt.Errorf("%s. Everything was put back as it was before the restore", msg)
+		return fmt.Errorf("%v%s. Everything was put back as it was before the restore", why, note)
 	}
 
 	if err := regReplace(regFile); err != nil {
 		return undo(fmt.Errorf("registry import failed: %v", err))
 	}
 	fmt.Println("Registry restored from:", filepath.Base(regFile))
-	target = plexDataDir() // after the import: honours a custom data path
+	restoreStepFn("registry")
+	target := plexDataDir() // after the import: honours a custom data path
 	if vol := filepath.VolumeName(target); vol != "" && !exists(vol+`\`) {
-		t := target
-		target = ""
-		return undo(fmt.Errorf("the Plex data folder is on %s but that drive does not exist: %s", vol, t))
+		return undo(fmt.Errorf("the Plex data folder is on %s but that drive does not exist: %s", vol, target))
 	}
 	if overlap(o.dest, target) {
-		target = ""
 		return undo(errors.New("the restored Plex data folder would overlap the backup folder"))
 	}
+	if err := enough(target); err != nil {
+		return undo(err)
+	}
+	aside, next := "", j
 	if exists(target) {
 		aside = freeName(target + ".before-restore-" + stamp)
+	}
+	next.Target, next.Aside = target, aside
+	if err := writeJSONFile(journal, next); err != nil { // before the folder moves
+		return undo(fmt.Errorf("could not write %s: %v", journal, err))
+	}
+	j = next
+	restoreStepFn("target")
+	if aside != "" {
 		if err := os.Rename(target, aside); err != nil {
-			aside, target = "", ""
 			return undo(fmt.Errorf("could not move the current Plex folder aside (%v); is a file in it open?", err))
 		}
 		fmt.Println("Previous Plex folder kept at:", aside)
 	}
+	restoreStepFn("aside")
 	if err := os.MkdirAll(target, 0755); err != nil {
 		return undo(err)
 	}
@@ -1642,6 +1817,7 @@ func doRestore(o options) (err error) {
 	if err := robocopy(dataSrc, target, nil, ""); err != nil {
 		return undo(fmt.Errorf("copying files failed: %v", err))
 	}
+	restoreStepFn("files")
 	if zp != "" {
 		if err := extractDBVersion(zp, dbDirOf(target)); err != nil {
 			return undo(fmt.Errorf("could not restore the database version: %v", err))
@@ -1649,9 +1825,14 @@ func doRestore(o options) (err error) {
 		fmt.Println("Database from:", filepath.Base(zp))
 	}
 	sqlite := findPlexFile(plexExe, "Plex SQLite.exe")
-	switch checkDatabases(sqlite, dbDirOf(target)) {
-	case dbCorrupt:
+	result := checkDatabases(sqlite, dbDirOf(target))
+	if result == dbCorrupt {
 		return undo(errors.New("the restored database failed its integrity check"))
+	}
+	if err := os.Remove(journal); err != nil {
+		return undo(fmt.Errorf("could not remove %s: %v", journal, err))
+	}
+	switch result {
 	case dbOK:
 		fmt.Println("\nRESTORE COMPLETE. The restored database passed its integrity check.")
 	default:
@@ -1891,6 +2072,8 @@ func run(cmd string, o options) error {
 		return err
 	case "restore":
 		return doRestore(o)
+	case "undo-restore":
+		return undoRestore(o)
 	case "selftest":
 		return doSelfTest(o)
 	}
@@ -1917,6 +2100,7 @@ func main() {
   PlexBackup.exe check      [-dest DIR]
   PlexBackup.exe fix        [-dest DIR] [-yes]   (administrator)
   PlexBackup.exe restore    [-dest DIR] [-version PlexDB_....zip] [-yes] [-norestart]
+  PlexBackup.exe undo-restore [-dest DIR] [-yes]   (after a power cut during a restore)
   PlexBackup.exe selftest   [-notify]
   PlexBackup.exe version
 Without -dest, the PlexBackup folder next to the exe is used.`)

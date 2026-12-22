@@ -121,6 +121,16 @@ type Schedule struct {
 	Outdated bool   `json:"outdated"` // the task was made with other settings than the current ones
 }
 
+// goodDaysAgo is the age in days of the last successful backup; -1 if there is none.
+func goodDaysAgo(history string) int {
+	for _, h := range parseHistory(history, 1<<30) {
+		if t, err := time.ParseInLocation("2006-01-02 15:04", h.Time, time.Local); h.OK && err == nil {
+			return max(0, int(nowFn().Sub(t).Hours()/24))
+		}
+	}
+	return -1
+}
+
 // parseTaskXML reads the day and time out of "schtasks /Query /XML" output.
 func parseTaskXML(out string) (day, at string, ok bool) {
 	day, at, _, _, ok = parseTask(out)
@@ -296,7 +306,7 @@ func newGUIServer(setPath string) *guiServer {
 	return g
 }
 
-var guiActions = map[string]bool{"backup": true, "check": true, "fix": true, "restore": true,
+var guiActions = map[string]bool{"backup": true, "check": true, "fix": true, "restore": true, "undo-restore": true,
 	"selftest": true, "schedule": true, "unschedule": true}
 
 func (g *guiServer) start(action string, o options) bool {
@@ -381,6 +391,7 @@ func (g *guiServer) handler() http.Handler {
 		if exe == "" {
 			exe = findPlexFile("", "Plex Media Server.exe")
 		}
+		root := filepath.VolumeName(s.Dest) // the backup drive or share itself
 		g.job.mu.Lock()
 		jr, ja := g.job.running, g.job.action
 		g.job.mu.Unlock()
@@ -395,6 +406,9 @@ func (g *guiServer) handler() http.Handler {
 			"plexFound":   exe != "",
 			"hasBackup":   backupHasDatabase(filepath.Join(s.Dest, "Data")),
 			"incomplete":  exists(filepath.Join(s.Dest, incompleteFlag)),
+			"unfinished":  unfinishedRestore(s.Dest),
+			"driveGone":   root != "" && !existsFn(root+`\`),
+			"goodDaysAgo": goodDaysAgo(string(hist)),
 			"jobRunning":  jr,
 			"jobAction":   ja,
 		})
@@ -436,6 +450,9 @@ func (g *guiServer) handler() http.Handler {
 			if req.Version != "" {
 				o.version = filepath.Base(req.Version)
 			}
+		}
+		if req.Action == "undo-restore" {
+			o.yes = true // the window asked
 		}
 		if req.Action == "fix" {
 			if !req.Confirm { // drive letters change only after the window asked

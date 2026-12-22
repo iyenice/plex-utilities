@@ -79,6 +79,10 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
   <div class="meta"><span id="plexInfo"></span><span id="ver"></span><button class="link" id="btnSettings" type="button">Settings</button></div>
 </header>
 <main>
+  <section class="warn" id="unfinished" role="alert" hidden style="margin:0">
+    <b>A restore was cut off.</b> The Plex library on this computer may be half restored. Your previous library and settings were kept and can be put back.
+    <div class="buttons"><button type="button" class="primary act" id="btnUndo">Undo restore</button></div>
+  </section>
   <section class="cards" aria-label="Status">
     <div class="card"><div class="k">Last backup</div><div class="v" id="lastV">-</div><div class="s" id="lastS"></div></div>
     <div class="card"><div class="k">Next backup</div><div class="v" id="nextV">-</div><div class="s" id="nextS"></div></div>
@@ -163,7 +167,7 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
   var token = new URLSearchParams(location.search).get('t') || '';
   var $ = function (id) { return document.getElementById(id); };
   var status = null, polling = false, jobFrom = 0;
-  var titles = { backup: 'Backing up', check: 'Checking drive match', fix: 'Fixing drive letters', restore: 'Restoring',
+  var titles = { backup: 'Backing up', check: 'Checking drive match', fix: 'Fixing drive letters', restore: 'Restoring', 'undo-restore': 'Undoing the restore',
                  selftest: 'Running self-test', schedule: 'Scheduling weekly backup', unschedule: 'Removing schedule' };
 
   function api(path, body) {
@@ -198,7 +202,10 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
       text('lastV', niceDate(h[0].time));
       text('lastS', !h[0].ok ? 'Failed' : h[0].verified ? 'Completed and verified' : 'Completed, not verified'); cls('lastS', !h[0].ok ? 'bad' : h[0].verified ? 'good' : '');
     } else { text('lastV', 'No backup yet'); text('lastS', 'Press "Back up now" to take the first one.'); cls('lastS'); }
+    if (s.goodDaysAgo > 8) { text('lastS', (h[0].ok ? '' : 'Failed. ') + 'Last good backup was ' + s.goodDaysAgo + ' days ago.'); cls('lastS', 'bad'); }
     if (s.incomplete) { text('lastS', 'Last backup did not finish. Run it again.'); cls('lastS', 'bad'); }
+    if (s.driveGone) { text('lastV', 'Backup drive not found'); text('lastS', s.settings.dest + ' cannot be reached. Connect that drive, or change the folder.'); cls('lastS', 'bad'); }
+    $('unfinished').hidden = !s.unfinished || s.jobRunning;
     if (s.schedule && s.schedule.otherExe) {
       text('nextV', 'Check schedule'); text('nextS', 'The weekly task runs ' + s.schedule.otherExe + ', not this copy. Schedule it again in Settings.');
     } else if (s.schedule && s.schedule.outdated) {
@@ -283,6 +290,10 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
   $('btnRestore').onclick = openRestore;
   $('rSure').onchange = function () { $('rGo').disabled = !$('rSure').checked; };
   $('rGo').onclick = function () { $('dlgRestore').close(); start('restore', { version: $('rVersion').value, force: $('rForce').checked }); };
+
+  $('btnUndo').onclick = function () {
+    if (confirm('Put back the Plex library and settings from before the restore?\n\nPlex is stopped first. The half-restored folder is kept, not deleted.')) { start('undo-restore'); }
+  };
 
   $('btnMove').onclick = function () { $('dlgMove').showModal(); };
   $('mCheck').onclick = function () { $('dlgMove').close(); start('check'); };
