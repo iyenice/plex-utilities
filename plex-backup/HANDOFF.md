@@ -4,6 +4,8 @@ Last updated 15 Dec 2026. Current release: **v1.0.0** (15 Dec 2026). At Ilker's 
 
 ---
 
+**22 Dec 2026:** audit and four follow-up fixes are in the code, still numbered 1.0.0 (see `../AUDIT.md`). New since then: `undo-restore` with the journal `RESTORE-UNFINISHED.json` in the backup folder, `recovery_test.go`, normal-rights start of Plex (`startAsUser`), warnings for old backups and a missing drive. Releases cannot be changed from the cloud session (GitHub answers 403).
+
 ## 1. What the app is
 
 **Plex Backup** is Ilker's own portable Windows tool (one exe, no install) for backing up and migrating a Plex Media Server that runs on Windows. Main motivation: regular backups first, migration to a new PC second.

@@ -3,15 +3,15 @@
 Independent audit of all six tools, 22 December 2026, on top of commit `560e2ce`.
 Update this file when an item changes state; don't delete rows.
 
-**Verdict: GO for release of this version**, after the Windows test passed on it (43 of 43,
-run 50941041677, commit `c6c96fd`, 22 December 2026). First use on a Windows 10/11 PC with a
+**Verdict: GO for release of this version**, after the Windows test passed on it (49 of 49,
+run 50947868440, commit `2962184`, 22 December 2026). First use on a Windows 10/11 PC with a
 large library is still unproven: do the README "First-run checklist" once. **The published
 Plex Backup 1.0.0 is a NO-GO**: it contains PB-01, PB-02, PB-03 and PB-11, which can lose or
 lock away data.
 
 How things were checked, in falling order of strength:
 
-- **WIN**: ran on real Windows Server with a real, small Plex (GitHub Actions runs 50912957385 on `560e2ce` and 50941041677 on `c6c96fd`).
+- **WIN**: ran on real Windows Server with a real, small Plex (GitHub Actions runs 50912957385 on `560e2ce`, 50941041677 on `c6c96fd` and 50947868440 on `2962184`).
 - **SIM**: automated test on Linux with simulated Windows tools or simulated Plex servers. The test failed before the fix and passes after it.
 - **FAULT**: the fix was broken on purpose and the tests noticed.
 - **READ**: read in the code only.
@@ -81,7 +81,7 @@ Fixed on 22 December 2026, after the audit: R-01, R-03, R-04, R-07. The others a
 |---|---|---|---|---|
 | R-01 | P2 | Fixed, **not proven on Windows** | Restore or backup run as administrator started Plex as administrator; later backups refused to run | Now started through the desktop with normal rights; if that fails it says so. SIM, FAULT. Needs one try on a normal PC |
 | R-02 | - | Closed | Plex started by the weekly task might be closed when the task ends | Not the case: Plex kept running at normal priority (WIN) |
-| R-03 | P2 | Fixed | Power loss in the middle of a restore: no undo, and the next backup could save the half-restored library | A journal file; **Undo restore** in the window, `undo-restore` on the command line; backup and restore refused until then. SIM (cut at 5 points and during the undo), FAULT; Windows test kills a real restore |
+| R-03 | P2 | Fixed | Power loss in the middle of a restore: no undo, and the next backup could save the half-restored library | A journal file; **Undo restore** in the window, `undo-restore` on the command line; backup and restore refused until then. SIM (cut at 5 points and during the undo), FAULT, WIN (a real restore killed half way, then undone) |
 | R-04 | P2 | Fixed | No warning in the window about old backups; with the backup drive unplugged it said "No backup yet" | Red after 8 days, and "Backup drive not found". SIM, FAULT, checked in Chrome |
 | R-05 | P2 | Architectural | Backups hold the Plex token unencrypted (documented) | Ilker's decision; needs a recovery plan first |
 | R-06 | P3 | Suspected | Volumes mounted in a folder without a letter are reported as not attached | Test with such a volume |
@@ -95,12 +95,12 @@ Fixed on 22 December 2026, after the audit: R-01, R-03, R-04, R-07. The others a
 
 | | Before | After |
 |---|---|---|
-| Go tests, coverage | pass, 81.8% | pass (also with the race detector), 84.5% |
-| Faults planted in Plex Backup that no test noticed | 16 of 41 | 1 of 71 (one warning line on screen) |
+| Go tests, coverage | pass, 81.8% | pass (also with the race detector), 85.3% |
+| Faults planted in Plex Backup that no test noticed | 16 of 41 | 1 of 89 (one warning line on screen) |
 | Browser-tool tests | 14 | 25; all 9 planted faults noticed |
 | Go tests under load (including new ones) | failed 6 of 18 before the PB-12 fix | failed 0 of 24 |
 | Browser tests in GitHub Actions | none | `.github/workflows/web-tools.yml`, 25 of 25 pass |
-| Windows test | 34 checks | 43 checks, all pass |
+| Windows test | 34 checks | 49 checks, all pass |
 
 No test was weakened or removed. A few were edited because function parameters changed.
 
@@ -110,7 +110,7 @@ No test was weakened or removed. A few were edited because function parameters c
 |---|---|---|
 | `plex-backup/main.go`, `gui.go` | all | SIM, WIN |
 | `plex-backup/sys_windows.go` | all | WIN only |
-| `plex-backup/ui.html` | all | page served in tests; clicked through in an earlier session, **not again** |
+| `plex-backup/ui.html` | all | page served in tests; status texts and Undo restore clicked through in Chrome; the other buttons in an earlier session only |
 | Four browser tools, `shell.html`, `build.mjs` | all | node tests, plus Chrome against simulated Plex servers, with hostile titles: no script ran |
 | Workflows, `windows.ps1`, READMEs, HANDOFFs | all | `windows.ps1` run in full |
 
