@@ -10,4 +10,4 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: node --test test/*.mjs */test/*.mjs
-      - run: pip install playwright && python3 test/browser.py
+      - run: pip install --break-system-packages playwright && python3 test/browser.py

@@ -109,7 +109,7 @@ Fixed on 22 December 2026, after the audit: R-01, R-03, R-04, R-07. The others a
 | Faults planted in Plex Backup that no test noticed | 16 of 41 | 2 of 102 (a warning line on screen, and a speed-up that only shows on Windows) |
 | Browser-tool tests | 14 | 29; all 9 planted faults noticed |
 | Go tests under load (including new ones) | failed 6 of 18 before the PB-12 fix | failed 0 of 24 |
-| Browser tests in GitHub Actions | none | `.github/workflows/web-tools.yml`; now also `test/browser.py`, 28 checks in a real Chrome, passes here, not run there yet |
+| Browser tests in GitHub Actions | none | `.github/workflows/web-tools.yml`; now also `test/browser.py`, 27 checks in a real Chrome, passes here, not run there yet |
 | Windows test | 34 checks | 49 checks, all pass; 2 more added, not run yet |
 
 No test was weakened or removed. A few were edited because function parameters changed. Two were changed on purpose: one took an empty `Versions` folder for a backup (PB-15), one used 13 hours as "long ago" for a lock (now 72, PB-13).
