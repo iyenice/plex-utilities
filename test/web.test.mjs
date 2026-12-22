@@ -30,6 +30,18 @@ for (const f of TOOLS) test(f + ': a shared server is not confused with a machin
   assert.equal(got, 'https://a.plex.direct:32400'); assert.equal(leaked.length, 0, 'token sent to a stranger');
 });
 
+for (const f of TOOLS) test(f + ': servers that are offline are waited for together, not one after another', async () => {
+  let open = 0, most = 0;
+  const servers = [1, 2, 3, 4].map(n => ({name: 'S' + n, provides: 'server', clientIdentifier: 'S' + n, accessToken: 'T', connections: [{ uri: `https://s${n}.plex.direct`, local: false }]}));
+  const app = load(f, async u => {
+    if (u.includes('/api/v2/resources')) return { ok: true, status: 200, json: async () => servers };
+    if (u.includes('/identity')) { most = Math.max(most, ++open); await new Promise(r => setTimeout(r, 40)); open--; }
+    throw new TypeError('offline');
+  });
+  await assert.rejects(app.scanAll(() => true), /reach your Plex server/);
+  assert.equal(most, 4);
+});
+
 const mm = load(TOOLS[1]);
 function series(films, have) {
   const rows = films.flatMap(([q, t, ims, y]) => (ims.length ? ims : [null]).map(im => ({ series: { value: 'x/Q1' }, sl: { value: 'S' }, film: { value: 'x/' + q }, fl: { value: t },

@@ -506,7 +506,7 @@ func TestE2EGuards(t *testing.T) {
 		t.Fatal("Plex was stopped although the backup was refused")
 	}
 	// a lock left by a run that was cut off long ago is ignored
-	old := time.Now().Add(-13 * time.Hour)
+	old := time.Now().Add(-lockMaxAge - time.Hour)
 	os.Chtimes(filepath.Join(f.dest, lockFile), old, old)
 	if err := run("backup", f.opts()); err != nil {
 		t.Fatal(err)

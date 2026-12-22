@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -76,8 +77,7 @@ func loadSettings(path string) Settings {
 }
 
 func saveSettings(path string, s Settings) error {
-	b, _ := json.MarshalIndent(normalize(s), "", "  ")
-	return os.WriteFile(path, b, 0644)
+	return writeJSONFile(path, normalize(s))
 }
 
 func (s Settings) options() options {
@@ -129,12 +129,6 @@ func goodDaysAgo(history string) int {
 		}
 	}
 	return -1
-}
-
-// parseTaskXML reads the day and time out of "schtasks /Query /XML" output.
-func parseTaskXML(out string) (day, at string, ok bool) {
-	day, at, _, _, ok = parseTask(out)
-	return
 }
 
 // parseTask reads the day, time and program out of "schtasks /Query /XML" output.
@@ -190,6 +184,7 @@ func currentSchedule(o options) *Schedule {
 	if err != nil {
 		return nil
 	}
+	o.dest = cleanDest(o.dest) // as the task was made
 	day, at, exe, args, ok := parseTask(string(out))
 	s := &Schedule{Day: "scheduled"}
 	if ok {
@@ -248,7 +243,7 @@ func browse(path string) BrowseResult {
 	} else if runtime.GOOS != "windows" {
 		res.IsRoot = true
 	}
-	res.HasBackup = exists(filepath.Join(path, "DriveMap.json")) || exists(filepath.Join(path, "Versions"))
+	res.HasBackup = isBackupFolder(path)
 	entries, err := os.ReadDir(path)
 	if err != nil {
 		res.Error = "cannot open this folder"
@@ -382,16 +377,25 @@ func (g *guiServer) handler() http.Handler {
 
 	mux.HandleFunc("/api/status", auth(func(w http.ResponseWriter, r *http.Request) {
 		s := loadSettings(g.setPath)
-		hist, _ := os.ReadFile(filepath.Join(s.Dest, "backup-history.log"))
+		root := filepath.VolumeName(s.Dest) // the backup drive or share itself
+		gone := root != "" && !existsFn(root+`\`)
+		var hist []byte
 		versions := []string{}
-		for _, v := range listVersions(s.Dest) {
-			versions = append([]string{filepath.Base(v)}, versions...) // newest first
+		hasBackup, incomplete, unfinished := false, false, false
+		if !gone { // every look at a share that is offline takes Windows many seconds
+			hist, _ = os.ReadFile(filepath.Join(s.Dest, "backup-history.log"))
+			for _, v := range listVersions(s.Dest) {
+				versions = append(versions, filepath.Base(v))
+			}
+			slices.Reverse(versions) // newest first
+			hasBackup = backupHasDatabase(filepath.Join(s.Dest, "Data"))
+			incomplete = exists(filepath.Join(s.Dest, incompleteFlag))
+			unfinished = unfinishedRestore(s.Dest)
 		}
 		running, exe := runningPlexFn()
 		if exe == "" {
 			exe = findPlexFile("", "Plex Media Server.exe")
 		}
-		root := filepath.VolumeName(s.Dest) // the backup drive or share itself
 		g.job.mu.Lock()
 		jr, ja := g.job.running, g.job.action
 		g.job.mu.Unlock()
@@ -404,10 +408,10 @@ func (g *guiServer) handler() http.Handler {
 			"plexRunning": running,
 			"plexVersion": plexVersionFn(exe),
 			"plexFound":   exe != "",
-			"hasBackup":   backupHasDatabase(filepath.Join(s.Dest, "Data")),
-			"incomplete":  exists(filepath.Join(s.Dest, incompleteFlag)),
-			"unfinished":  unfinishedRestore(s.Dest),
-			"driveGone":   root != "" && !existsFn(root+`\`),
+			"hasBackup":   hasBackup,
+			"incomplete":  incomplete,
+			"unfinished":  unfinished,
+			"driveGone":   gone,
 			"goodDaysAgo": goodDaysAgo(string(hist)),
 			"jobRunning":  jr,
 			"jobAction":   ja,

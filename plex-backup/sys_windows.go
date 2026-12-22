@@ -7,27 +7,31 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
 var (
-	kernel32                = syscall.NewLazyDLL("kernel32.dll")
-	mpr                     = syscall.NewLazyDLL("mpr.dll")
-	pGetLogicalDrives       = kernel32.NewProc("GetLogicalDrives")
-	pGetDriveType           = kernel32.NewProc("GetDriveTypeW")
-	pGetVolumeInformation   = kernel32.NewProc("GetVolumeInformationW")
-	pGetDiskFreeSpaceEx     = kernel32.NewProc("GetDiskFreeSpaceExW")
-	pQueryFullProcessImage  = kernel32.NewProc("QueryFullProcessImageNameW")
-	pGetVolumeNameForMount  = kernel32.NewProc("GetVolumeNameForVolumeMountPointW")
-	pSetVolumeMountPoint    = kernel32.NewProc("SetVolumeMountPointW")
-	pDeleteVolumeMountPoint = kernel32.NewProc("DeleteVolumeMountPointW")
-	versionDLL              = syscall.NewLazyDLL("version.dll")
-	pGetFileVersionInfoSize = versionDLL.NewProc("GetFileVersionInfoSizeW")
-	pGetFileVersionInfo     = versionDLL.NewProc("GetFileVersionInfoW")
-	pVerQueryValue          = versionDLL.NewProc("VerQueryValueW")
-	pWNetGetConnection      = mpr.NewProc("WNetGetConnectionW")
+	kernel32                 = syscall.NewLazyDLL("kernel32.dll")
+	mpr                      = syscall.NewLazyDLL("mpr.dll")
+	pGetLogicalDrives        = kernel32.NewProc("GetLogicalDrives")
+	pGetDriveType            = kernel32.NewProc("GetDriveTypeW")
+	pGetVolumeInformation    = kernel32.NewProc("GetVolumeInformationW")
+	pGetDiskFreeSpaceEx      = kernel32.NewProc("GetDiskFreeSpaceExW")
+	pQueryFullProcessImage   = kernel32.NewProc("QueryFullProcessImageNameW")
+	pGetVolumeNameForMount   = kernel32.NewProc("GetVolumeNameForVolumeMountPointW")
+	pSetVolumeMountPoint     = kernel32.NewProc("SetVolumeMountPointW")
+	pDeleteVolumeMountPoint  = kernel32.NewProc("DeleteVolumeMountPointW")
+	versionDLL               = syscall.NewLazyDLL("version.dll")
+	pGetFileVersionInfoSize  = versionDLL.NewProc("GetFileVersionInfoSizeW")
+	pGetFileVersionInfo      = versionDLL.NewProc("GetFileVersionInfoW")
+	pVerQueryValue           = versionDLL.NewProc("VerQueryValueW")
+	pGetTickCount64          = kernel32.NewProc("GetTickCount64")
+	pSetThreadExecutionState = kernel32.NewProc("SetThreadExecutionState")
+	pWNetGetConnection       = mpr.NewProc("WNetGetConnectionW")
 )
 
 func u16(s string) *uint16 {
@@ -292,18 +296,41 @@ func plexForeign() bool {
 	return false
 }
 
-// processAlive reports whether a process with this id is still running.
-func processAlive(pid int) bool {
+// processStart reports whether a process with this id runs, and since when.
+func processStart(pid int) (time.Time, bool) {
 	h, err := syscall.OpenProcess(0x1000 /*PROCESS_QUERY_LIMITED_INFORMATION*/, false, uint32(pid))
 	if err != nil {
-		return err == syscall.ERROR_ACCESS_DENIED // it runs, under another account
+		if err != syscall.ERROR_ACCESS_DENIED {
+			return time.Time{}, false
+		}
+		// it runs under another account: all that is known is that it began after Windows did
+		up, _, _ := pGetTickCount64.Call()
+		return time.Now().Add(-time.Duration(up) * time.Millisecond), true
 	}
 	defer syscall.CloseHandle(h)
 	var code uint32
-	if syscall.GetExitCodeProcess(h, &code) != nil {
-		return true
+	if syscall.GetExitCodeProcess(h, &code) == nil && code != 259 { // STILL_ACTIVE
+		return time.Time{}, false
 	}
-	return code == 259 // STILL_ACTIVE
+	var made, exit, kernel, user syscall.Filetime
+	if syscall.GetProcessTimes(h, &made, &exit, &kernel, &user) != nil {
+		return time.Time{}, true
+	}
+	return time.Unix(0, made.Nanoseconds()), true
+}
+
+// keepAwake stops Windows from going to sleep until the returned function is
+// called: asleep half way, Plex would stay stopped. The screen may still go off.
+func keepAwake() func() {
+	done := make(chan struct{})
+	go func() {
+		runtime.LockOSThread() // the request belongs to the thread and ends with it
+		defer runtime.UnlockOSThread()
+		pSetThreadExecutionState.Call(0x80000001) // ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+		<-done
+		pSetThreadExecutionState.Call(0x80000000)
+	}()
+	return func() { close(done) }
 }
 
 // startAsUser starts exe with normal rights through the desktop's Explorer when this

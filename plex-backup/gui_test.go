@@ -213,11 +213,11 @@ func TestStrictRestoreStopsOnDriveProblems(t *testing.T) {
 
 func TestScheduleParsing(t *testing.T) {
 	x := buildTaskXML(`C:\Tools\PlexBackup.exe`, "backup", "Sunday", "04:00", time.Date(2026, 12, 9, 17, 0, 0, 0, time.UTC))
-	day, at, ok := parseTaskXML(x)
+	day, at, _, _, ok := parseTask(x)
 	if !ok || day != "Sunday" || at != "04:00" {
 		t.Fatalf("%s %s %v", day, at, ok)
 	}
-	if _, _, ok := parseTaskXML("ERROR: The system cannot find the file specified."); ok {
+	if _, _, _, _, ok := parseTask("ERROR: The system cannot find the file specified."); ok {
 		t.Fatal("garbage accepted")
 	}
 	wed := time.Date(2026, 12, 9, 17, 0, 0, 0, time.UTC) // a Wednesday
@@ -257,6 +257,7 @@ func TestBrowse(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(root, "file.txt"), nil, 0644)
 	os.MkdirAll(filepath.Join(root, "backups", "Versions"), 0755)
+	os.WriteFile(filepath.Join(root, "backups", "DriveMap.json"), nil, 0644)
 	r := browse(root)
 	if len(r.Dirs) != 2 || r.Dirs[0].Name != "backups" || r.Dirs[1].Name != "Movies" || r.Parent != filepath.Dir(root) || r.HasBackup || r.Error != "" {
 		t.Fatalf("%+v", r)

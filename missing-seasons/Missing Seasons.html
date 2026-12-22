@@ -382,10 +382,12 @@ async function scanAll(alive) {
   if (!servers.length) throw new Error('No Plex Media Server is linked to this account.');
   const list = [];
   let reached = 0;
+  const bases = new Map(servers.map(srv => [srv, pickConnection(srv)]));   // all at once: an offline server doesn't hold up the others
+  for (const p of bases.values()) p.catch(() => {});
   for (const srv of servers) {
     progress(`Connecting to ${srv.name}…`);
     let base;
-    try { base = await pickConnection(srv); } catch (e) { notes.push(`Couldn't reach ${srv.name}: ${e.message}.`); continue; }
+    try { base = await bases.get(srv); } catch (e) { notes.push(`Couldn't reach ${srv.name}: ${e.message}.`); continue; }
     reached++;
     const auth = {'X-Plex-Token': srv.accessToken};
     let sections;

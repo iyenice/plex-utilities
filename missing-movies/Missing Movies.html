@@ -55,19 +55,7 @@ h1{font-size:17px;font-weight:650;margin:0}
 .movie h3{margin:0 0 6px;font-size:15.5px;font-weight:600;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .movie h3 small{font-weight:400;color:var(--dim);font-size:13px}
 .dup{font-size:11.5px;font-weight:650;padding:1px 8px;border-radius:20px;background:rgba(232,163,23,.12);color:var(--accent);border:1px solid rgba(232,163,23,.5)}
-.file{display:grid;grid-template-columns:64px 1fr auto;gap:10px;align-items:center;padding:5px 0}
 .res{text-align:center;font-size:12px;font-weight:700;padding:2px 0;border-radius:6px;background:var(--have);color:var(--text)}
-.res.r4k{background:var(--accent);color:var(--accent-ink)}
-.path{font:13px/1.4 Consolas,"Cascadia Mono",monospace;overflow-wrap:anywhere;color:#d6dae0}
-.path b{color:var(--accent);font-weight:600}
-.info{color:var(--dim);font-size:12.5px;white-space:nowrap;text-align:right}
-.copy1{font:600 11.5px "Segoe UI",system-ui,sans-serif;background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:2px 8px;margin-left:8px;vertical-align:1px;white-space:nowrap}
-.copy1:hover{border-color:var(--accent);color:var(--accent)}
-.disk{margin-top:18px}
-.disk h2{font-size:16px;margin:0 0 6px;padding:8px 0;border-bottom:1px solid var(--line);color:var(--accent)}
-.disk h2 small{color:var(--dim);font-weight:400;font-size:13px}
-.ftitle{display:block;font:600 14px "Segoe UI",system-ui,sans-serif;color:var(--text);margin-bottom:1px}
-.info{white-space:normal;max-width:330px}
 .kind{display:flex;flex-wrap:wrap;margin-top:22px;width:fit-content;max-width:100%}
 .kind button{font-size:14.5px;padding:7px 16px;font-weight:600}
 .stats{margin-top:14px}
@@ -80,27 +68,21 @@ details.eps summary:hover{color:var(--text)}
 .chk em{font-style:normal;color:var(--dim);font-variant-numeric:tabular-nums}
 .dup.split{background:rgba(255,138,112,.12);color:var(--bad);border-color:rgba(255,138,112,.55)}
 .dup.same{background:rgba(120,190,255,.12);color:#8cc8ff;border-color:rgba(120,190,255,.5)}
-.itag{font:600 11px "Segoe UI",system-ui,sans-serif;color:#8cc8ff;border:1px solid rgba(120,190,255,.5);border-radius:10px;padding:0 6px;margin-left:8px;white-space:nowrap}
 .seg.show{flex-wrap:wrap;margin-bottom:6px}
 .seg.show button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);font-weight:600}
 .seg.show button.zero{opacity:.8}
 .hint{color:var(--dim);font-size:13px;margin:2px 0 12px;min-height:1.4em}
 .res.rx{background:none;border:1px dashed #4a515c;color:var(--dim);font-weight:600}
-.file.extra .path{color:var(--dim)}
-.itag.xtag{color:var(--dim);border-color:#4a515c}
 .libs{margin:0 0 10px}
 .librow{display:grid;grid-template-columns:1fr auto;gap:10px;font-size:13px;padding:3px 0;border-bottom:1px solid var(--line)}
 .librow span:last-child{color:var(--dim);text-align:right}
 .librow.warn span:last-child{color:var(--bad)}
-.dup.sep{background:none;color:var(--dim);border-color:#4a515c}
-.ephead{margin:8px 0 0;font-size:13.5px;font-weight:600;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .empty{color:var(--dim);text-align:center;padding:46px 0}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 15px;border-radius:8px;font-size:13.5px;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.on{opacity:1}
 [hidden]{display:none!important}
 h1{white-space:nowrap}
 @media (max-width:480px){#user{display:none}header .wrap{gap:10px}.who{gap:6px}.who .btn{padding:7px 10px}}
-@media (max-width:640px){.file{grid-template-columns:56px 1fr}.info{grid-column:2;text-align:left;white-space:normal}}
 .row{display:grid;grid-template-columns:22px 52px 1fr auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid #20242a}
 .row:first-of-type{border-top:0}
 .ic{font-weight:700;text-align:center}
@@ -324,10 +306,12 @@ async function readMovies(alive) {
     .sort((a, b) => (b.owned ? 1 : 0) - (a.owned ? 1 : 0));
   if (!servers.length) throw new Error('No Plex Media Server is linked to this account.');
   let reached = 0;
+  const bases = new Map(servers.map(srv => [srv, pickConnection(srv)]));   // all at once: an offline server doesn't hold up the others
+  for (const p of bases.values()) p.catch(() => {});
   for (const srv of servers) {
     $('phase').textContent = `Connecting to ${srv.name}…`;
     let base;
-    try { base = await pickConnection(srv); } catch (e) { notes.push(`Couldn't reach ${srv.name}: ${e.message}.`); continue; }
+    try { base = await bases.get(srv); } catch (e) { notes.push(`Couldn't reach ${srv.name}: ${e.message}.`); continue; }
     reached++;
     const auth = {'X-Plex-Token': srv.accessToken};
     let sections;

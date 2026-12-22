@@ -59,6 +59,7 @@ See [plex-backup/README.md](plex-backup/README.md) for features, usage and relea
 ```
 cd plex-backup && go test ./...
 node --test test/*.mjs */test/*.mjs     # browser tools, Node 20 or newer, no packages
+python3 test/browser.py                 # the same tools in a real Chrome (pip install playwright)
 ```
 
 ## Notes

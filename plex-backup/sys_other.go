@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os/exec"
 	"syscall"
+	"time"
 )
 
 // Non-Windows builds exist only so the unit tests can run.
@@ -22,5 +23,9 @@ func hideChild(*exec.Cmd)                 {}
 func detachConsole()                      {}
 func openWindow(url string) error         { return errors.New("Windows only") }
 func plexForeign() bool                   { return false }
-func processAlive(pid int) bool           { return syscall.Kill(pid, 0) == nil }
+func keepAwake() func()                   { return func() {} }
 func startAsUser(exe string) bool         { return false }
+
+func processStart(pid int) (time.Time, bool) {
+	return time.Time{}, syscall.Kill(pid, 0) == nil
+}

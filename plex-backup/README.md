@@ -238,6 +238,7 @@ work; your own `Data` folder is safe next to a `Versions` folder; Plex keeps nor
 priority after the weekly backup; linked folders are reported; the copy itself is
 checked; the last checked database is always kept; the window warns when the weekly
 task still uses old settings. Weekly task: open the window once and save the schedule again.
+The PC stays awake during a backup, and long backups are no longer ended after 12 hours.
 A restore that is cut off by a power cut can be undone. The window warns when the last
 good backup is more than 8 days old, or when the backup drive is not connected.
 

@@ -60,7 +60,7 @@ PLEXBACKUP_NO_WINDOW=1 ./pb   # Linux build: prints the window address instead o
 ```
 
 Files:
-- `main.go`: engine (backup, restore, drive check, schedule, self-test) and CLI.
+- `main.go`: CLI, Plex processes and helpers. `backup.go`, `versions.go` (database zips), `restore.go` (with undo), `drives.go`, `schedule.go`, `safety.go` (lock, folder guards, .reg checks), `selftest.go`.
 - `gui.go` + `ui.html`: the window. The exe serves the page on 127.0.0.1 (random port, random token on every request) and opens it with `msedge --app=...`; falls back to the default browser.
 - `sys_windows.go`: all Windows API calls (registry, drives, volume letters, file version, message box). `sys_other.go`: stubs so tests run on Linux.
 - `main_test.go`, `gui_test.go`, `integration_test.go` (fake `reg`, `robocopy`, `taskkill`, `schtasks`, Plex SQLite), `fuzz_test.go`.

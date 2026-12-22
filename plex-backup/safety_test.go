@@ -356,7 +356,7 @@ func TestDriveFixGuards(t *testing.T) {
 		t.Fatalf("ambiguous drive changed: %v", e.changes)
 	}
 	// Windows says success but the drive is not there: reported as a problem
-	dir, e = setup(t, base(), false, []Drive{dC, mv(dE, "G:"), dF})
+	dir, _ = setup(t, base(), false, []Drive{dC, mv(dE, "G:"), dF})
 	changeLetterFn = func(cur, want string) error { return nil }
 	if n, _ := checkDrives(dir, true); n == 0 {
 		t.Fatal("an unverified letter change was reported as fixed")

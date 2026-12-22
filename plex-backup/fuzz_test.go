@@ -64,7 +64,7 @@ func FuzzParseTaskXML(f *testing.F) {
 	f.Add(buildTaskXML(`C:\a.exe`, "backup", "Sunday", "04:00", time.Unix(0, 0)))
 	f.Add("<Task><Triggers><CalendarTrigger><StartBoundary>x</StartBoundary></CalendarTrigger></Triggers></Task>")
 	f.Fuzz(func(t *testing.T, s string) {
-		day, at, ok := parseTaskXML(s)
+		day, at, _, _, ok := parseTask(s)
 		if ok && (day == "" || len(at) != 5) {
 			t.Fatalf("accepted %q %q", day, at)
 		}

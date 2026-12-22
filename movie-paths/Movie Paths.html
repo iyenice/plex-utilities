@@ -75,9 +75,6 @@ h1{font-size:17px;font-weight:650;margin:0}
 details.eps{margin:4px 0 2px}
 details.eps summary{cursor:pointer;color:var(--dim);font-size:13px;padding:3px 0}
 details.eps summary:hover{color:var(--text)}
-.chk{display:flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 11px;font-size:13.5px;cursor:pointer;white-space:nowrap}
-.chk input{accent-color:var(--accent);margin:0}
-.chk em{font-style:normal;color:var(--dim);font-variant-numeric:tabular-nums}
 .dup.split{background:rgba(255,138,112,.12);color:var(--bad);border-color:rgba(255,138,112,.55)}
 .dup.same{background:rgba(120,190,255,.12);color:#8cc8ff;border-color:rgba(120,190,255,.5)}
 .itag{font:600 11px "Segoe UI",system-ui,sans-serif;color:#8cc8ff;border:1px solid rgba(120,190,255,.5);border-radius:10px;padding:0 6px;margin-left:8px;white-space:nowrap}
@@ -155,7 +152,6 @@ h1{white-space:nowrap}
     <div class="seg show" id="seg" role="group" aria-label="Show"></div>
     <p class="hint" id="hint"></p>
     <div class="tools">
-      <select class="sel" id="lib" aria-label="Filter by library"></select>
       <select class="sel" id="disk" aria-label="Filter by disk"></select>
       <select class="sel" id="sort" aria-label="Sort"><option value="title">Sort by title</option><option value="year">Sort by year</option><option value="size">Largest first</option><option value="res">Best quality first</option><option value="disk">Sort by disk</option><option value="added">Recently added first</option></select>
       <input class="search" id="q" type="search" placeholder="Search title or path" aria-label="Search title or path">
@@ -502,10 +498,12 @@ async function scanAll(alive) {
     .sort((a, b) => (b.owned ? 1 : 0) - (a.owned ? 1 : 0));
   if (!servers.length) throw new Error('No Plex Media Server is linked to this account.');
   let reached = 0;
+  const bases = new Map(servers.map(srv => [srv, pickConnection(srv)]));   // all at once: an offline server doesn't hold up the others
+  for (const p of bases.values()) p.catch(() => {});
   for (const srv of servers) {
     $('phase').textContent = `Connecting to ${srv.name}…`;
     let base;
-    try { base = await pickConnection(srv); } catch (e) { notes.push(`Couldn't reach ${srv.name}: ${e.message}.`); continue; }
+    try { base = await bases.get(srv); } catch (e) { notes.push(`Couldn't reach ${srv.name}: ${e.message}.`); continue; }
     reached++;
     const auth = {'X-Plex-Token': srv.accessToken};
     let sections;
@@ -603,16 +601,6 @@ const FILTERS = [
 ];
 const F = () => FILTERS.find(f => f.k === filter) || FILTERS[0];
 const hits = (o, fn) => kind !== 'movies' ? o.episodes.filter(fn) : (fn(o) ? [o] : []);
-const libKey = f => f.server + '|' + f.library;
-function fillLibs() {
-  $('lib').hidden = true; return;
-  const fs = items().flatMap(m => m.files), servers = new Set(fs.map(f => f.server)).size > 1;
-  const libs = [...new Map(fs.map(f => [libKey(f), servers ? `${f.library} · ${f.server}` : f.library])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  const keep = $('lib').value;
-  $('lib').innerHTML = '<option value="">All libraries</option>' + libs.map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('');
-  $('lib').value = libs.some(([k]) => k === keep) ? keep : '';
-  $('lib').hidden = libs.length < 2;
-}
 const TYPE = {movie: 'Movies', show: 'TV', artist: 'Music', photo: 'Photos'};
 function renderLibs() {
   const read = libsRead.filter(l => !l.skipped), servers = new Set(libsRead.map(l => l.server)).size;
@@ -626,7 +614,6 @@ function renderLibs() {
   }).join('');
 }
 function fillDisks() {
-  fillLibs();
   const disks = [...new Set(items().flatMap(m => m.files.map(f => dk(f))).filter(Boolean))].sort();
   const keep = $('disk').value;
   $('disk').innerHTML = '<option value="">All disks</option>' + disks.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
@@ -638,8 +625,8 @@ function matches(m, q) {
 }
 function shown() {
   const q = $('q').value.trim().toLowerCase(), disk = $('disk').value, sort = $('sort').value;
-  const fn = F().fn, lib = $('lib').value;
-  const list = items().filter(m => (!fn || hits(m, fn).length) && (!lib || m.files.some(f => f.libs.includes(lib)))
+  const fn = F().fn;
+  const list = items().filter(m => (!fn || hits(m, fn).length)
     && (!disk || m.files.some(f => dk(f) === disk))
     && (!q || matches(m, q)));
   const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, {sensitivity: 'base'}) || a.year - b.year;
@@ -750,7 +737,7 @@ $('retry').addEventListener('click', scan);
 $('seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; render(); } });
 $('kind').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.lib !== curLib) { const t = tabs().find(x => x.key === b.dataset.lib); curLib = t.key; kind = t.kind; filter = 'all'; $('q').value = ''; fillDisks(); render(); window.scrollTo(0, 0); } });
 $('list').addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('details.eps') && d.open && !d.querySelector('.file')) d.insertAdjacentHTML('beforeend', epRows(cur[+d.dataset.i], curMultiLib)); }, true);
-for (const id of ['q', 'disk', 'sort', 'lib']) $(id).addEventListener(id === 'q' ? 'input' : 'change', render);
+for (const id of ['q', 'disk', 'sort']) $(id).addEventListener(id === 'q' ? 'input' : 'change', render);
 $('list').addEventListener('click', e => { if (e.target.closest('[data-more]')) { const y = scrollY; limit += STEP; render(true); scrollTo(0, y); return; } const b = e.target.closest('button.copy1'); if (b) copyText(b.dataset.path, 'Path copied'); });
 $('copy').addEventListener('click', () => {
   const fn = F().fn;

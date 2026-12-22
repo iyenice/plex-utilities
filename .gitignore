@@ -4,3 +4,4 @@ PlexBackup/
 PlexBackup.json
 PlexBackup-selftest.txt
 testdata/fuzz/
+__pycache__/

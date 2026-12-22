@@ -83,10 +83,16 @@ $asides = { @(Get-ChildItem $env:LOCALAPPDATA -Directory -Filter 'Plex Media Ser
 [IO.File]::WriteAllText("$data\newer-than-backup.txt", 'keep me')
 $p = Start-Process $pb "restore -dest `"$dest`" -yes" -PassThru -WindowStyle Hidden
 for ($i = 0; $i -lt 3000 -and (& $asides) -eq $n0; $i++) { Start-Sleep -Milliseconds 20 }
+$req = powercfg /requests | Out-String
 taskkill /T /F /PID $p.Id | Out-Null; Get-Process robocopy -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+Check 'Windows is kept awake during the work' ($req -match 'PlexBackup') $req
 Check 'restore was cut off half way' ((Test-Path "$dest\RESTORE-UNFINISHED.json") -and -not (Test-Path "$data\newer-than-backup.txt"))
 $o = & $pb backup -dest $dest | Out-String; Check 'no backup of a half-restored Plex' ($LASTEXITCODE -ne 0 -and $o -match 'cut off') $o
-$o = & $pb undo-restore -dest $dest -yes | Out-String; Check 'undo after the cut' ($LASTEXITCODE -eq 0) $o
+$other = Start-Process notepad -PassThru; Start-Sleep 2 # the dead run's process number now belongs to another program
+$lock = "$dest\backup.lock"; $had = Test-Path $lock
+[IO.File]::WriteAllText($lock, "pid $($other.Id), computer $env:COMPUTERNAME, started $((Get-Date).AddHours(-1).ToString('yyyy-MM-dd HH:mm:ss'))`r`n")
+Check 'the cut left its lock behind' $had
+$o = & $pb undo-restore -dest $dest -yes | Out-String; Stop-Process $other -Force; Check 'undo after the cut' ($LASTEXITCODE -eq 0) $o
 Check 'library from before the restore is back' ((Test-Path "$data\newer-than-backup.txt") -and -not (Test-Path "$data\Metadata\Pad") -and -not (Test-Path "$dest\RESTORE-UNFINISHED.json"))
 Check 'same Plex server after the undo' ((Identity) -eq $id)
 Remove-Item "$data\newer-than-backup.txt"

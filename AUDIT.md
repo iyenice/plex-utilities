@@ -36,12 +36,22 @@ P0 = certain data loss, P1 = data loss or no usable backup in a plausible case, 
 | PB-08 | P3 | `main.go` `driveRoot` | `E:` meant "current folder on E:" | Windows path rule | Read as `E:\` | SIM, FAULT | Fixed |
 | PB-09 | P3 | `main.go` `acquireLock`, `sys_windows.go` | Lock from another PC or account was removed | Process looked up on this PC only | Lock names the PC; "access denied" means alive | SIM, FAULT | Fixed; another PC or account SIM only |
 | PB-12 | P3 | `main.go` `createTask` | Two runs at once could swap weekly tasks (made tests fail at random: 6 of 18 runs under load, 0 of 24 after) | One fixed temp file name | Unique name | SIM | Fixed |
+| PB-13 | P2 | `acquireLock` | After a power cut, "another backup is already using this folder" for up to 12 hours, also for Undo restore. The reverse too: a run of more than 12 hours lost its lock | Windows gives a dead program's number to another one; locks were dropped by age alone | The lock's writer must have started before the lock; a living writer keeps it however long it takes | SIM, FAULT | Fixed, Windows pending |
+| PB-14 | P2 | `gui.go` `currentSchedule` | "Check schedule" never went away if the folder was typed with a `\` at the end (came with PB-07) | Two spellings of one folder compared | One spelling (`cleanDest`) | SIM, FAULT | Fixed |
+| PB-15 | P3 | `gui.go` `browse` | Folder picker called any folder with `Versions` inside a backup (left over from PB-11) | Rule existed twice | Same rule as the backup | SIM, FAULT | Fixed |
+| PB-16 | P3 | `gui.go` `saveSettings` | A power cut while saving could empty the settings, so the backup folder fell back to the default | Written in place | Replaced in one step; new database versions are flushed to disk before old ones go | SIM, FAULT | Fixed |
+| PB-17 | P2 | `sys_windows.go` `keepAwake` | The PC could go to sleep during a night backup and leave Plex stopped | Nothing told Windows to stay awake | Kept awake during backup, restore and undo; the screen may turn off | SIM, FAULT | Fixed, Windows pending |
+| PB-18 | P2 | `buildTaskXML` | Windows ended a weekly backup after 12 hours, with Plex stopped | Time limit in the task | 72 hours | SIM, FAULT | Fixed |
 | WEB-01 | P2 | `pickConnection`, all four tools | With a server shared with you, its access token could be sent to, and the wrong server read on, your own network | Any machine that answered was accepted | Machine must identify as that server; no token over plain http before that | SIM, FAULT | Fixed |
 | WEB-02 | P2 | Missing Movies, Movie Picks | Film with two IMDb IDs on Wikidata shown as missing or suggested although owned | Only one ID kept | All IDs count | SIM | Fixed |
 | WEB-03 | P2 | Missing Movies | Film without an IMDb ID on Wikidata always "missing" | Title match only if Plex had no ID | Title and year used when either side has none | SIM | Fixed |
 | WEB-04 | P2 | Missing Movies, Movie Picks | Titles in Japanese, Cyrillic, etc. all matched each other | Comparison dropped non-Latin letters | Unicode letters kept | SIM, FAULT | Fixed |
 | WEB-05 | P3 | Movie Paths | Extended cuts called "mixed-up, split in Plex" | Length difference only | "Different cut" label | SIM, FAULT | Fixed |
 | WEB-06 | P3 | all | Three labels below the 4.5:1 contrast guideline | Faded text | Lighter colours | axe scan | Fixed |
+| WEB-07 | P3 | all four tools | Every server that was offline (a friend's, for example) added about 6 seconds to a read | Asked one after another | Asked all at once | SIM (four waits before, one after) | Fixed |
+
+PB-13 to PB-18 and WEB-07 come from a second pass on 22 December 2026, after commit `e237b93`.
+At the same time: unused code and styles removed from three tools (29 screenshots before and after are identical apart from the clock), `main.go` split into eight files without changing a line.
 
 My own first fixes were reviewed a second time. Four mistakes were found and corrected: a wrong clock could hide PB-01; the first correction then blocked folders that had changed server long ago; a damaged copy was never copied again; servers that need a token for `/identity` were not reachable.
 
@@ -96,19 +106,19 @@ Fixed on 22 December 2026, after the audit: R-01, R-03, R-04, R-07. The others a
 | | Before | After |
 |---|---|---|
 | Go tests, coverage | pass, 81.8% | pass (also with the race detector), 85.3% |
-| Faults planted in Plex Backup that no test noticed | 16 of 41 | 1 of 89 (one warning line on screen) |
-| Browser-tool tests | 14 | 25; all 9 planted faults noticed |
+| Faults planted in Plex Backup that no test noticed | 16 of 41 | 2 of 102 (a warning line on screen, and a speed-up that only shows on Windows) |
+| Browser-tool tests | 14 | 29; all 9 planted faults noticed |
 | Go tests under load (including new ones) | failed 6 of 18 before the PB-12 fix | failed 0 of 24 |
-| Browser tests in GitHub Actions | none | `.github/workflows/web-tools.yml`, 25 of 25 pass |
-| Windows test | 34 checks | 49 checks, all pass |
+| Browser tests in GitHub Actions | none | `.github/workflows/web-tools.yml`; now also `test/browser.py`, 28 checks in a real Chrome, passes here, not run there yet |
+| Windows test | 34 checks | 49 checks, all pass; 2 more added, not run yet |
 
-No test was weakened or removed. A few were edited because function parameters changed.
+No test was weakened or removed. A few were edited because function parameters changed. Two were changed on purpose: one took an empty `Versions` folder for a backup (PB-15), one used 13 hours as "long ago" for a lock (now 72, PB-13).
 
 ## Coverage
 
 | Files | Reviewed | Tested |
 |---|---|---|
-| `plex-backup/main.go`, `gui.go` | all | SIM, WIN |
+| `plex-backup/main.go` and the files split from it, `gui.go` | all | SIM, WIN |
 | `plex-backup/sys_windows.go` | all | WIN only |
 | `plex-backup/ui.html` | all | page served in tests; status texts and Undo restore clicked through in Chrome; the other buttons in an earlier session only |
 | Four browser tools, `shell.html`, `build.mjs` | all | node tests, plus Chrome against simulated Plex servers, with hostile titles: no script ran |
@@ -119,8 +129,6 @@ Not tested: a real Plex account or server with the browser tools during this aud
 ## Technical debt
 
 - The sign-in and connection code exists in four copies, one per tool; `build.mjs` merges them by text replacement (it stops if something no longer fits).
-- `main.go` is about 1,950 lines in one file.
-- Browser checks against simulated servers are not in the repository yet; only the logic tests are.
 
 ## Roadmap
 
@@ -128,4 +136,4 @@ Not tested: a real Plex account or server with the browser tools during this aud
 2. Replace the public Plex Backup 1.0.0 download.
 3. Run the README "First-run checklist" once on ilker-p15, backup steps only.
 4. Done 22 December 2026: R-01, R-03, R-04, R-07. Try R-01 once on a normal PC.
-5. Move the browser checks into the repository.
+5. Done 22 December 2026: browser checks are in the repository (`test/browser.py`).
