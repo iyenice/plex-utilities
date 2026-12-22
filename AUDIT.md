@@ -3,15 +3,15 @@
 Independent audit of all six tools, 22 December 2026, on top of commit `560e2ce`.
 Update this file when an item changes state; don't delete rows.
 
-**Verdict: GO.** Released on 22 December 2026 as the updated 1.0.0, built from commit `33c6353`,
-after the Windows test passed on it (51 of 51, run 50955441201). First use on a Windows 10/11 PC
-with a large library is still unproven: do the README "First-run checklist" once. Copies of Plex
-Backup 1.0.0 from before that date, and 1.0.1, are a NO-GO: they contain PB-01, PB-02, PB-03 and
+**Verdict: GO.** Released again on 22 December 2026 as 1.0.0, after the Windows test passed on
+this code (54 of 54, run 51043996274). First use on a Windows 10/11 PC with a large library is
+still unproven: do the README "First-run checklist" once. All earlier downloads were removed;
+copies of Plex Backup from before that date are a NO-GO: they contain PB-01, PB-02, PB-03 and
 PB-11, which can lose or lock away data.
 
 How things were checked, in falling order of strength:
 
-- **WIN**: ran on real Windows Server with a real, small Plex (GitHub Actions runs 50912957385 on `560e2ce`, 50941041677 on `c6c96fd`, 50947868440 on `2962184` and 50955441201 on `33c6353`).
+- **WIN**: ran on real Windows Server with a real, small Plex (GitHub Actions runs 50912957385 on `560e2ce`, 50941041677 on `c6c96fd`, 50947868440 on `2962184`, 50955441201 on `33c6353` and 51043996274 on `adfc1cc`).
 - **SIM**: automated test on Linux with simulated Windows tools or simulated Plex servers. The test failed before the fix and passes after it.
 - **FAULT**: the fix was broken on purpose and the tests noticed.
 - **READ**: read in the code only.
@@ -42,8 +42,8 @@ P0 = certain data loss, P1 = data loss or no usable backup in a plausible case, 
 | PB-16 | P3 | `gui.go` `saveSettings` | A power cut while saving could empty the settings, so the backup folder fell back to the default | Written in place | Replaced in one step; new database versions are flushed to disk before old ones go | SIM, FAULT | Fixed |
 | PB-17 | P2 | `sys_windows.go` `keepAwake` | The PC could go to sleep during a night backup and leave Plex stopped | Nothing told Windows to stay awake | Kept awake during backup, restore and undo; the screen may turn off | SIM, FAULT | Fixed, WIN |
 | PB-18 | P2 | `buildTaskXML` | Windows ended a weekly backup after 12 hours, with Plex stopped | Time limit in the task | 72 hours | SIM, FAULT | Fixed |
-| PB-19 | P2 | `robocopyArgs` | On exFAT and FAT disks and some NAS boxes every weekly backup copied everything again, with Plex stopped | Those store rounded file times; the copy tool compared them exactly | Two seconds of tolerance (`/FFT`) | SIM, FAULT (option only), Microsoft's robocopy documentation | Fixed, Windows pending |
-| PB-20 | P2 | `doBackup`, `preCopyArgs` | Plex was stopped for the whole first copy, hours for a big library | Everything was copied after stopping Plex | All but the live databases is copied first, while Plex runs; the mirror afterwards sets differences right | SIM, FAULT | Fixed, Windows pending |
+| PB-19 | P3 | `robocopyArgs` | On NAS boxes that round file times, a weekly backup could copy everything again, with Plex stopped | The copy tool compared times exactly | Two seconds of tolerance (`/FFT`) | FAULT (option only); reports from NAS users. **Not reproduced**: first claimed for exFAT disks too, but WIN shows Windows copies nothing again there, with or without the option | Fixed as a precaution, no NAS tested |
+| PB-20 | P2 | `doBackup`, `preCopyArgs` | Plex was stopped for the whole first copy, hours for a big library | Everything was copied after stopping Plex | All but the live databases is copied first, while Plex runs; the mirror afterwards sets differences right | SIM, FAULT | Fixed, WIN |
 | PB-21 | P3 | `damagedMark` | On FAT and exFAT the mark that makes a damaged copy be replaced could not be set (came with PB-06) | Date before 1980 | A date those disks can store | SIM (date only) | Fixed |
 | WEB-01 | P2 | `pickConnection`, all four tools | With a server shared with you, its access token could be sent to, and the wrong server read on, your own network | Any machine that answered was accepted | Machine must identify as that server; no token over plain http before that | SIM, FAULT | Fixed |
 | WEB-02 | P2 | Missing Movies, Movie Picks | Film with two IMDb IDs on Wikidata shown as missing or suggested although owned | Only one ID kept | All IDs count | SIM | Fixed |
@@ -120,7 +120,7 @@ Fixed on 22 December 2026, after the audit: R-01, R-03, R-04, R-07. The others a
 | Browser-tool tests | 14 | 31; all 9 planted faults noticed |
 | Go tests under load (including new ones) | failed 6 of 18 before the PB-12 fix | failed 0 of 24 |
 | Browser tests in GitHub Actions | none | `.github/workflows/web-tools.yml`; now also `test/browser.py`, 27 checks in a real Chrome, all pass |
-| Windows test | 34 checks | 51 checks, all pass; 3 more added after the release, not run yet |
+| Windows test | 34 checks | 54 checks, all pass |
 
 No test was weakened or removed. A few were edited because function parameters changed. Two were changed on purpose: one took an empty `Versions` folder for a backup (PB-15), one used 13 hours as "long ago" for a lock (now 72, PB-13).
 
@@ -143,7 +143,7 @@ Not tested: a real Plex account or server with the browser tools during this aud
 ## Roadmap
 
 1. Done 22 December 2026: pushed, Windows test passed.
-2. Done 22 December 2026: downloads replaced, Plex Tools 1.0.0 released.
+2. Done 22 December 2026: released again as 1.0.0, older releases removed.
 3. Run the README "First-run checklist" once on ilker-p15, backup steps only.
 4. Done 22 December 2026: R-01, R-03, R-04, R-07. Try R-01 once on a normal PC.
 5. Done 22 December 2026: browser checks are in the repository (`test/browser.py`).

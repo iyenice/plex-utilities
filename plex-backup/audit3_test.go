@@ -15,8 +15,8 @@ func copies(f *fakeWin) string {
 	return strings.ReplaceAll(strings.TrimSpace(read(filepath.Join(f.state, "copies"))), "\n", ", ")
 }
 
-// PB-19: USB disks (exFAT, FAT) and many NAS boxes store rounded file times. Without
-// /FFT every file looks changed there and is copied again each week, Plex stopped.
+// PB-19: some NAS boxes store rounded file times. Without /FFT every file can look
+// changed there and be copied again each week, Plex stopped.
 func TestCopyAllowsForRoundedFileTimes(t *testing.T) {
 	for _, a := range [][]string{robocopyArgs("s", "d", nil), preCopyArgs("s", "d", nil)} {
 		if !slices.Contains(a, "/FFT") {

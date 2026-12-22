@@ -243,8 +243,8 @@ The PC stays awake during a backup, and long backups are no longer ended after 1
 A restore that is cut off by a power cut can be undone. The window warns when the last
 good backup is more than 8 days old, or when the backup drive is not connected.
 During the first backup Plex keeps running while posters and other artwork are copied; it
-only stops for the rest. Weekly backups to USB disks (exFAT, FAT) and some NAS boxes copy
-only what changed, instead of everything.
+only stops for the rest. On NAS boxes that round file times, unchanged files are no longer
+copied again every week.
 
 ### 1.0.0 (2026-12-15)
 First release.
