@@ -3,14 +3,15 @@
 Independent audit of all six tools, 22 December 2026, on top of commit `560e2ce`.
 Update this file when an item changes state; don't delete rows.
 
-**Verdict: CONDITIONAL GO.** Browser tools: GO. Plex Backup: GO only after the Windows
-test passes on these changes, because seven of its fixes touch behaviour that only real
-Windows can prove. **The published Plex Backup 1.0.0 is a NO-GO**: it contains PB-01,
-PB-02, PB-03 and PB-11, which can lose or lock away data.
+**Verdict: GO for release of this version**, after the Windows test passed on it (43 of 43,
+run 50941041677, commit `c6c96fd`, 22 December 2026). First use on a Windows 10/11 PC with a
+large library is still unproven: do the README "First-run checklist" once. **The published
+Plex Backup 1.0.0 is a NO-GO**: it contains PB-01, PB-02, PB-03 and PB-11, which can lose or
+lock away data.
 
 How things were checked, in falling order of strength:
 
-- **WIN**: ran on real Windows Server with a real, small Plex (GitHub Actions run 50912957385, commit `560e2ce`). Nothing changed after that commit has run there.
+- **WIN**: ran on real Windows Server with a real, small Plex (GitHub Actions runs 50912957385 on `560e2ce` and 50941041677 on `c6c96fd`).
 - **SIM**: automated test on Linux with simulated Windows tools or simulated Plex servers. The test failed before the fix and passes after it.
 - **FAULT**: the fix was broken on purpose and the tests noticed.
 - **READ**: read in the code only.
@@ -23,17 +24,17 @@ P0 = certain data loss, P1 = data loss or no usable backup in a plausible case, 
 
 | ID | Sev | Where | What happened | Root cause | Fix | Evidence | Status |
 |---|---|---|---|---|---|---|---|
-| PB-01 | P1 | `main.go` doBackup, `lastServerID` | Reinstalled or different Plex: the next (weekly) backup replaced the good backup | No check which server a folder belongs to | Refuses another server's folder, and an empty Plex over a backup that has libraries | SIM, FAULT | Fixed, Windows pending |
-| PB-02 | P1 | `main.go` `filesIn` | Backup folder with `[ ]` in its path: backup says OK, restore finds nothing, old files never pruned | `filepath.Glob` reads `[ ]` as a pattern | List and match names instead | SIM, FAULT | Fixed, Windows pending |
-| PB-03 | P1 | `main.go` `taskArgs` | Backup to a whole drive (`E:\`): the weekly backup never ran properly, without an alert | `"E:\"` escapes the closing quote | Double the last backslash | SIM, FAULT | Fixed, Windows pending |
+| PB-01 | P1 | `main.go` doBackup, `lastServerID` | Reinstalled or different Plex: the next (weekly) backup replaced the good backup | No check which server a folder belongs to | Refuses another server's folder, and an empty Plex over a backup that has libraries | SIM, FAULT | Fixed; other server refused on WIN, empty Plex SIM only |
+| PB-02 | P1 | `main.go` `filesIn` | Backup folder with `[ ]` in its path: backup says OK, restore finds nothing, old files never pruned | `filepath.Glob` reads `[ ]` as a pattern | List and match names instead | SIM, FAULT | Fixed, WIN |
+| PB-03 | P1 | `main.go` `taskArgs` | Backup to a whole drive (`E:\`): the weekly backup never ran properly, without an alert | `"E:\"` escapes the closing quote | Double the last backslash | SIM, FAULT | Fixed; task text correct on WIN, a run to a whole drive not tried |
 | PB-11 | P1 | `main.go` `isBackupFolder` | A folder of yours holding `Versions` and `Data` was taken for a backup; files in `Data` were deleted | A folder name counted as proof | Needs a file that Plex Backup wrote | SIM, FAULT | Fixed |
-| PB-04 | P2 | `main.go` `normalPriority` | After the weekly backup Plex kept running at low CPU and disk priority | Windows tasks default to priority 7; children inherit it | Task priority 4 | SIM, FAULT (task text only) | Fixed, **Windows pending** |
-| PB-05 | P2 | `main.go` `linkedDirs` | `Metadata` moved to another disk by a link was left out, yet "verified" | robocopy `/XJ` skips links, silently | Named in the result and on restore; not called verified | SIM, FAULT | Fixed, Windows pending |
-| PB-06 | P2 | `main.go` doBackup | "Verified" was about the original, never the copy | Only the source was checked | Checks the copy; a bad copy is copied again next time | SIM, FAULT | Fixed, Windows pending |
+| PB-04 | P2 | `main.go` `normalPriority` | After the weekly backup Plex kept running at low CPU and disk priority | Windows tasks default to priority 7; children inherit it | Task priority 4 | SIM, FAULT (task text only) | Fixed, WIN |
+| PB-05 | P2 | `main.go` `linkedDirs` | `Metadata` moved to another disk by a link was left out, yet "verified" | robocopy `/XJ` skips links, silently | Named in the result and on restore; not called verified | SIM, FAULT | Fixed, WIN |
+| PB-06 | P2 | `main.go` doBackup | "Verified" was about the original, never the copy | Only the source was checked | Checks the copy; a bad copy is copied again next time | SIM, FAULT | Fixed; good copy on WIN, damaged copy SIM only |
 | PB-07 | P2 | `gui.go` `currentSchedule` | Weekly task kept the old folder after you changed it, window said all fine | Task settings never compared | Window says the task is outdated | SIM, FAULT | Fixed |
 | PB-10 | P2 | `main.go` `prune`, `LastChecked` | Eight backups that couldn't be checked pushed out the last checked database | Pruning by date only | Last checked version is always kept | SIM, FAULT | Fixed |
 | PB-08 | P3 | `main.go` `driveRoot` | `E:` meant "current folder on E:" | Windows path rule | Read as `E:\` | SIM, FAULT | Fixed |
-| PB-09 | P3 | `main.go` `acquireLock`, `sys_windows.go` | Lock from another PC or account was removed | Process looked up on this PC only | Lock names the PC; "access denied" means alive | SIM, FAULT | Fixed, Windows pending |
+| PB-09 | P3 | `main.go` `acquireLock`, `sys_windows.go` | Lock from another PC or account was removed | Process looked up on this PC only | Lock names the PC; "access denied" means alive | SIM, FAULT | Fixed; another PC or account SIM only |
 | PB-12 | P3 | `main.go` `createTask` | Two runs at once could swap weekly tasks (made tests fail at random: 6 of 18 runs under load, 0 of 24 after) | One fixed temp file name | Unique name | SIM | Fixed |
 | WEB-01 | P2 | `pickConnection`, all four tools | With a server shared with you, its access token could be sent to, and the wrong server read on, your own network | Any machine that answered was accepted | Machine must identify as that server; no token over plain http before that | SIM, FAULT | Fixed |
 | WEB-02 | P2 | Missing Movies, Movie Picks | Film with two IMDb IDs on Wikidata shown as missing or suggested although owned | Only one ID kept | All IDs count | SIM | Fixed |
@@ -77,7 +78,7 @@ REGRESSED: none found. STILL OPEN: none of the earlier confirmed defects.
 | ID | Sev | Type | Risk | Next step |
 |---|---|---|---|---|
 | R-01 | P2 | Suspected | Restore run as administrator starts Plex as administrator; later backups refuse to run. Only explained in the window and README | Check on a PC, then start Plex unelevated |
-| R-02 | P2 | Suspected | Plex started by the weekly task might be closed when the task ends | Check added to `windows.ps1`, not run yet |
+| R-02 | - | Closed | Plex started by the weekly task might be closed when the task ends | Not the case: Plex kept running at normal priority (WIN) |
 | R-03 | P2 | Architectural | Power loss in the middle of a restore: no automatic undo. The old folder and settings are kept beside it, for repair by hand | Write a journal file, offer undo at next start |
 | R-04 | P2 | Architectural | If the backup drive is missing for weeks, only the desktop alert tells you; the window still shows the last good run | Warn when the last good backup is older than 8 days |
 | R-05 | P2 | Architectural | Backups hold the Plex token unencrypted (documented) | Ilker's decision; needs a recovery plan first |
@@ -96,8 +97,8 @@ REGRESSED: none found. STILL OPEN: none of the earlier confirmed defects.
 | Faults planted in Plex Backup that no test noticed | 16 of 41 | 1 of 71 (one warning line on screen) |
 | Browser-tool tests | 14 | 25; all 9 planted faults noticed |
 | Go tests under load (including new ones) | failed 6 of 18 before the PB-12 fix | failed 0 of 24 |
-| Browser tests in GitHub Actions | none | `.github/workflows/web-tools.yml`, not run yet |
-| Windows test | 34 checks | 43 checks, the new ones not run yet |
+| Browser tests in GitHub Actions | none | `.github/workflows/web-tools.yml`, 25 of 25 pass |
+| Windows test | 34 checks | 43 checks, all pass |
 
 No test was weakened or removed. A few were edited because function parameters changed.
 
@@ -105,11 +106,11 @@ No test was weakened or removed. A few were edited because function parameters c
 
 | Files | Reviewed | Tested |
 |---|---|---|
-| `plex-backup/main.go`, `gui.go` | all | SIM; WIN before these changes |
+| `plex-backup/main.go`, `gui.go` | all | SIM, WIN |
 | `plex-backup/sys_windows.go` | all | WIN only |
 | `plex-backup/ui.html` | all | page served in tests; clicked through in an earlier session, **not again** |
 | Four browser tools, `shell.html`, `build.mjs` | all | node tests, plus Chrome against simulated Plex servers, with hostile titles: no script ran |
-| Workflows, `windows.ps1`, READMEs, HANDOFFs | all | new `windows.ps1` lines **not run** |
+| Workflows, `windows.ps1`, READMEs, HANDOFFs | all | `windows.ps1` run in full |
 
 Not tested: a real Plex account or server with the browser tools during this audit; Firefox, Safari, real phones; Windows 10/11; network-share backups; Plex as a service; libraries above 621 MB; watch history and posters after a real restore of a big library.
 
@@ -121,8 +122,8 @@ Not tested: a real Plex account or server with the browser tools during this aud
 
 ## Roadmap
 
-1. Push this branch: runs the Windows test on the fixes (R-02 is settled there too).
-2. If it passes, replace the public Plex Backup 1.0.0 download.
+1. Done 22 December 2026: pushed, Windows test passed.
+2. Replace the public Plex Backup 1.0.0 download.
 3. Run the README "First-run checklist" once on ilker-p15, backup steps only.
 4. R-01, R-04, R-07: small fixes. R-03: a bigger one.
 5. Move the browser checks into the repository.

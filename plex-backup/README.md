@@ -190,7 +190,6 @@ Shut down Plex on the old machine afterwards: two servers with the same identity
 | Real Plex Media Server: backup, wipe, restore with the same server identity | Tested with a small, new Plex install; not yet with a large library |
 | Drive-letter check and fix, damaged database | Tested on Windows Server with a virtual disk |
 | Task Scheduler run, desktop alert, Edge window | Tested on Windows Server; not yet on Windows 10/11 |
-| Changes after 22 Dec 2026 listed as "Windows pending" in `../AUDIT.md` | Tested with simulated tools only |
 | Earlier report of a Claude sign-in prompt next to the window | UNVERIFIED (not reproduced) |
 
 ## Performance
