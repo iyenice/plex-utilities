@@ -4,14 +4,14 @@ Independent audit of all six tools, 22 December 2026, on top of commit `560e2ce`
 Update this file when an item changes state; don't delete rows.
 
 **Verdict: GO.** Released again on 22 December 2026 as 1.0.0, after the Windows test passed on
-this code (54 of 54, run 51043996274). First use on a Windows 10/11 PC with a large library is
+this code (57 of 57, run 51056179390 on `2d2d18f`). First use on a Windows 10/11 PC with a large library is
 still unproven: do the README "First-run checklist" once. All earlier downloads were removed;
 copies of Plex Backup from before that date are a NO-GO: they contain PB-01, PB-02, PB-03 and
 PB-11, which can lose or lock away data.
 
 How things were checked, in falling order of strength:
 
-- **WIN**: ran on real Windows Server with a real, small Plex (GitHub Actions runs 50912957385 on `560e2ce`, 50941041677 on `c6c96fd`, 50947868440 on `2962184`, 50955441201 on `33c6353` and 51043996274 on `adfc1cc`).
+- **WIN**: ran on real Windows Server with a real, small Plex (GitHub Actions runs 50912957385 on `560e2ce`, 50941041677 on `c6c96fd`, 50947868440 on `2962184`, 50955441201 on `33c6353`, 51043996274 on `adfc1cc` and 51056179390 on `2d2d18f`).
 - **SIM**: automated test on Linux with simulated Windows tools or simulated Plex servers. The test failed before the fix and passes after it.
 - **FAULT**: the fix was broken on purpose and the tests noticed.
 - **READ**: read in the code only.
@@ -45,7 +45,7 @@ P0 = certain data loss, P1 = data loss or no usable backup in a plausible case, 
 | PB-19 | P3 | `robocopyArgs` | On NAS boxes that round file times, a weekly backup could copy everything again, with Plex stopped | The copy tool compared times exactly | Two seconds of tolerance (`/FFT`) | FAULT (option only); reports from NAS users. **Not reproduced**: first claimed for exFAT disks too, but WIN shows Windows copies nothing again there, with or without the option | Fixed as a precaution, no NAS tested |
 | PB-20 | P2 | `doBackup`, `preCopyArgs` | Plex was stopped for the whole first copy, hours for a big library | Everything was copied after stopping Plex | All but the live databases is copied first, while Plex runs; the mirror afterwards sets differences right | SIM, FAULT | Fixed, WIN |
 | PB-21 | P3 | `damagedMark` | On FAT and exFAT the mark that makes a damaged copy be replaced could not be set (came with PB-06) | Date before 1980 | A date those disks can store | SIM (date only) | Fixed |
-| PB-22 | P2 | `dirSize`, `doRestore` | Plex folder itself moved to another disk by a link: the free-space check before a backup saw almost nothing to copy, and a restore put the whole library on the old (small) disk without a word, after measuring the wrong one | The link was not followed when counting; free space was asked behind the link | Counted through the link; a restore names the link and measures the disk it writes to | SIM, FAULT | Fixed, not yet on WIN |
+| PB-22 | P2 | `dirSize`, `doRestore` | Plex folder itself moved to another disk by a link: the free-space check before a backup saw almost nothing to copy, and a restore put the whole library on the old (small) disk without a word, after measuring the wrong one | The link was not followed when counting; free space was asked behind the link | Counted through the link; a restore names the link and measures the disk it writes to | SIM, FAULT | Fixed, WIN (backup and restore through a junction; the full disk SIM only) |
 | PB-23 | P3 | `doBackup` | A network drive that is offline could keep Plex stopped longer | Drives and Plex version were read after Plex stopped | Read before | SIM | Fixed; the length of the wait not measured |
 | PB-24 | P2 | `doRestore` | Plex opened during a restore: "restore complete", though Plex had written into files that were still being put back | Checked for a backup, not for a restore | Plex is closed, everything is put back, and you are told to try again | SIM | Fixed |
 | WEB-01 | P2 | `pickConnection`, all four tools | With a server shared with you, its access token could be sent to, and the wrong server read on, your own network | Any machine that answered was accepted | Machine must identify as that server; no token over plain http before that | SIM, FAULT | Fixed |
@@ -131,7 +131,7 @@ Fixed on 22 December 2026, after the audit: R-01, R-03, R-04, R-07. The others a
 | Browser-tool tests | 14 | 35; all 9 planted faults noticed (fourth pass not included) |
 | Go tests under load (including new ones) | failed 6 of 18 before the PB-12 fix | failed 0 of 24 |
 | Browser tests in GitHub Actions | none | `.github/workflows/web-tools.yml`; now also `test/browser.py`, 27 checks in a real Chrome, all pass |
-| Windows test | 34 checks | 57 checks; the 54 before the fourth pass all pass |
+| Windows test | 34 checks | 57 checks, all pass |
 
 No test was weakened or removed. A few were edited because function parameters changed. Two were changed on purpose: one took an empty `Versions` folder for a backup (PB-15), one used 13 hours as "long ago" for a lock (now 72, PB-13).
 
